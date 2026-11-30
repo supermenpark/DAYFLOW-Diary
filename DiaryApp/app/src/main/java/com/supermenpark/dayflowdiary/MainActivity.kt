@@ -56,8 +56,8 @@ class MainActivity : Activity() {
     private val paper = Color.rgb(255, 253, 246)
     private val pageBackground = Color.rgb(244, 240, 229)
     private val ink = Color.rgb(65, 61, 53)
-    private val accent = Color.rgb(117, 125, 91)
-    private val drawerColor = Color.rgb(49, 55, 49)
+    private val accent = Color.rgb(105, 101, 72)
+private val drawerColor = Color.rgb(62, 59, 47)
     private val drawerWidth = 270
 
     data class DiaryEntry(val id: Long, val date: String, val title: String, val body: String)
