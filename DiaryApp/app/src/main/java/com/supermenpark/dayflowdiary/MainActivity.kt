@@ -777,7 +777,35 @@ private val drawerColor = Color.rgb(62, 59, 47)
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
     private fun rounded(color: Int, radius: Int): GradientDrawable =
         GradientDrawable().apply { setColor(color); cornerRadius = dp(radius).toFloat() }
+// 딥 올리브 메탈릭
+private fun metallicOlive(radius: Int): GradientDrawable =
+    GradientDrawable(
+        GradientDrawable.Orientation.TOP_BOTTOM,
+        intArrayOf(
+            Color.rgb(205, 195, 157),
+            Color.rgb(139, 134, 96),
+            Color.rgb(78, 76, 56)
+        )
+    ).apply {
+        cornerRadius = dp(radius).toFloat()
+        setStroke(dp(1), Color.rgb(232, 220, 184))
+        setDither(true)
+    }
 
+// 샴페인 실버
+private fun softSilver(radius: Int): GradientDrawable =
+    GradientDrawable(
+        GradientDrawable.Orientation.TOP_BOTTOM,
+        intArrayOf(
+            Color.rgb(255, 254, 248),
+            Color.rgb(239, 235, 222),
+            Color.rgb(220, 214, 197)
+        )
+    ).apply {
+        cornerRadius = dp(radius).toFloat()
+        setStroke(dp(1), Color.rgb(255, 255, 250))
+        setDither(true)
+    }
     private fun diaryStreakMessage(): String =
         if (entries.isEmpty()) "오늘의 기록을 시작해 보세요." else "오늘도 소중한 하루를 기록해 보세요."
 
