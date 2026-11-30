@@ -1,15 +1,23 @@
+
 package com.supermenpark.dayflowdiary
 
+import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
+import android.location.Geocoder
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
 import android.net.Uri
 import android.os.Bundle
+import android.os.Looper
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -28,7 +36,11 @@ import java.util.zip.ZipOutputStream
 import kotlin.random.Random
 
 class MainActivity : Activity() {
-    private val prefs by lazy { getSharedPreferences("my_diary", MODE_PRIVATE) }
+
+    private val prefs by lazy {
+        getSharedPreferences("my_diary", MODE_PRIVATE)
+    }
+
     private val entries = mutableListOf<DiaryEntry>()
     private val photoUris = mutableListOf<String>()
     private val selectedPhotoUris = mutableSetOf<String>()
@@ -36,6 +48,7 @@ class MainActivity : Activity() {
     private val PHOTO_PICK_REQUEST = 410
     private val BACKUP_CREATE_REQUEST = 610
     private val BACKUP_RESTORE_REQUEST = 611
+    private val LOCATION_PERMISSION_REQUEST = 720
 
     private lateinit var root: FrameLayout
     private lateinit var drawerPanel: LinearLayout
@@ -46,6 +59,8 @@ class MainActivity : Activity() {
     private lateinit var bodyInput: EditText
     private lateinit var dateText: TextView
     private lateinit var diaryWeatherText: TextView
+
+    private var weatherLocationListener: LocationListener? = null
 
     private var selectedId: Long? = null
     private var currentMode = 0
@@ -74,15 +89,22 @@ class MainActivity : Activity() {
         showScreen()
     }
 
+    override fun onDestroy() {
+        removeWeatherLocationUpdates()
+        super.onDestroy()
+    }
+
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         when (event.action) {
             MotionEvent.ACTION_DOWN -> {
                 touchStartX = event.rawX
                 touchStartY = event.rawY
             }
+
             MotionEvent.ACTION_UP -> {
                 val dx = event.rawX - touchStartX
                 val dy = event.rawY - touchStartY
+
                 if (kotlin.math.abs(dx) > dp(65) &&
                     kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.3f
                 ) {
@@ -101,6 +123,7 @@ class MainActivity : Activity() {
 
     private fun showScreen() {
         drawerOpen = false
+
         root = FrameLayout(this).apply {
             setBackgroundColor(pageBackground)
         }
@@ -122,10 +145,7 @@ class MainActivity : Activity() {
             setBackgroundColor(Color.rgb(115, 125, 104))
         }
 
-        banner.addView(
-            bannerImage,
-            FrameLayout.LayoutParams(-1, -1)
-        )
+        banner.addView(bannerImage, FrameLayout.LayoutParams(-1, -1))
 
         banner.addView(
             View(this).apply {
@@ -172,26 +192,21 @@ class MainActivity : Activity() {
 
         listOf("일기 쓰기", "세로 메모지", "포스트잇 모아보기")
             .forEachIndexed { index, label ->
-
                 menu.addView(
                     TextView(this).apply {
                         text = label
                         textSize = 12f
                         gravity = Gravity.CENTER
                         setPadding(dp(8), dp(12), dp(8), dp(12))
-
                         setTextColor(
                             if (currentMode == index) Color.WHITE else ink
                         )
-
                         background = if (currentMode == index) {
                             metallicOlive(12)
                         } else {
                             softSilver(12)
                         }
-
                         elevation = dp(3).toFloat()
-
                         setOnClickListener {
                             currentMode = index
                             selectedPhotoUris.clear()
@@ -207,19 +222,13 @@ class MainActivity : Activity() {
         app.addView(menu)
 
         val scroll = ScrollView(this)
-
         content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(17), dp(8), dp(17), dp(30))
         }
 
         scroll.addView(content)
-
-        app.addView(
-            scroll,
-            LinearLayout.LayoutParams(-1, 0, 1f)
-        )
-
+        app.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
 
         when (currentMode) {
@@ -258,10 +267,7 @@ class MainActivity : Activity() {
         } else {
             val old = prefs.getInt("banner_quote_index", -1)
             var next = Random.nextInt(quotes.size)
-
-            if (next == old) {
-                next = (next + 1) % quotes.size
-            }
+            if (next == old) next = (next + 1) % quotes.size
 
             prefs.edit()
                 .putString("banner_quote_date", key)
@@ -293,10 +299,7 @@ class MainActivity : Activity() {
         } else {
             val old = prefs.getInt("banner_index", -1)
             var next = Random.nextInt(urls.size)
-
-            if (next == old) {
-                next = (next + 1) % urls.size
-            }
+            if (next == old) next = (next + 1) % urls.size
 
             prefs.edit()
                 .putString("banner_date", key)
@@ -308,7 +311,6 @@ class MainActivity : Activity() {
 
         Thread {
             var connection: HttpURLConnection? = null
-
             try {
                 connection = URL(urls[index]).openConnection() as HttpURLConnection
                 connection.connectTimeout = 10000
@@ -327,7 +329,6 @@ class MainActivity : Activity() {
                     }
                 }
             } catch (_: Exception) {
-                // 이미지 연결 실패 시 배경색을 유지합니다.
             } finally {
                 connection?.disconnect()
             }
@@ -466,20 +467,15 @@ class MainActivity : Activity() {
                 textSize = 16f
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(15), 0, dp(8), 0)
-
                 setTextColor(
                     if (currentMode == mode) Color.WHITE else Color.LTGRAY
                 )
-
                 background = if (currentMode == mode) {
                     metallicOlive(12)
                 } else {
                     rounded(drawerColor, 12)
                 }
-
-                if (currentMode == mode) {
-                    elevation = dp(4).toFloat()
-                }
+                if (currentMode == mode) elevation = dp(4).toFloat()
 
                 setOnClickListener {
                     currentMode = mode
@@ -530,6 +526,7 @@ class MainActivity : Activity() {
             }
             .start()
     }
+
     private fun buildDiary(target: LinearLayout, entry: DiaryEntry? = null) {
         target.removeAllViews()
         selectedId = entry?.id
@@ -541,10 +538,7 @@ class MainActivity : Activity() {
             elevation = dp(3).toFloat()
         }
 
-        target.addView(
-            sheet,
-            LinearLayout.LayoutParams(-1, -2)
-        )
+        target.addView(sheet, LinearLayout.LayoutParams(-1, -2))
 
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -571,6 +565,9 @@ class MainActivity : Activity() {
 
         header.addView(diaryWeatherText)
         sheet.addView(header)
+
+        // 지역과 날씨를 자동으로 확인합니다.
+        refreshLocationWeather()
 
         dateText = TextView(this).apply {
             text = entry?.date ?: today()
@@ -634,9 +631,7 @@ class MainActivity : Activity() {
                 setTextColor(Color.WHITE)
                 background = metallicOlive(10)
                 elevation = dp(5).toFloat()
-                setOnClickListener {
-                    saveDiary()
-                }
+                setOnClickListener { saveDiary() }
             },
             LinearLayout.LayoutParams(-1, dp(52))
         )
@@ -648,9 +643,7 @@ class MainActivity : Activity() {
                 gravity = Gravity.CENTER
                 setTextColor(accent)
                 setPadding(dp(10), dp(22), dp(10), dp(15))
-                setOnClickListener {
-                    buildDiary(target)
-                }
+                setOnClickListener { buildDiary(target) }
             }
         )
     }
@@ -660,11 +653,7 @@ class MainActivity : Activity() {
         val body = bodyInput.text.toString().trim()
 
         if (title.isEmpty() && body.isEmpty()) {
-            Toast.makeText(
-                this,
-                "내용을 입력해 주세요.",
-                Toast.LENGTH_SHORT
-            ).show()
+            Toast.makeText(this, "내용을 입력해 주세요.", Toast.LENGTH_SHORT).show()
             return
         }
 
@@ -762,7 +751,6 @@ class MainActivity : Activity() {
         }
 
         entries.forEachIndexed { index, item ->
-
             val color = if (!sticky) {
                 paper
             } else {
@@ -837,11 +825,7 @@ class MainActivity : Activity() {
         }
 
         horizontal.addView(row)
-
-        target.addView(
-            horizontal,
-            LinearLayout.LayoutParams(-1, -2)
-        )
+        target.addView(horizontal, LinearLayout.LayoutParams(-1, -2))
     }
 
     private fun buildPhotoAlbum(target: LinearLayout) {
@@ -875,9 +859,7 @@ class MainActivity : Activity() {
                 setPadding(dp(12), dp(15), dp(12), dp(15))
                 background = metallicOlive(12)
                 elevation = dp(4).toFloat()
-                setOnClickListener {
-                    openPhotoPicker()
-                }
+                setOnClickListener { openPhotoPicker() }
             },
             LinearLayout.LayoutParams(-1, -2).apply {
                 setMargins(0, 0, 0, dp(18))
@@ -942,7 +924,6 @@ class MainActivity : Activity() {
                         .setMessage("${selectedPhotoUris.size}장의 사진을 삭제할까요?")
                         .setNegativeButton("취소", null)
                         .setPositiveButton("삭제") { _, _ ->
-
                             selectedPhotoUris.toList().forEach {
                                 deleteStoredPhoto(it)
                                 photoUris.remove(it)
@@ -972,7 +953,6 @@ class MainActivity : Activity() {
         }
 
         photoUris.forEach { value ->
-
             val image = ImageView(this).apply {
                 scaleType = ImageView.ScaleType.FIT_CENTER
                 adjustViewBounds = true
@@ -1018,6 +998,7 @@ class MainActivity : Activity() {
 
         target.addView(grid)
     }
+
     private fun openPhotoPicker() {
         try {
             startActivityForResult(
@@ -1083,10 +1064,7 @@ class MainActivity : Activity() {
         picked.forEach { photoUri ->
             try {
                 val folder = java.io.File(filesDir, "diary_photos")
-
-                if (!folder.exists()) {
-                    folder.mkdirs()
-                }
+                if (!folder.exists()) folder.mkdirs()
 
                 val extension = when (
                     contentResolver.getType(photoUri)?.lowercase(Locale.ROOT)
@@ -1111,14 +1089,12 @@ class MainActivity : Activity() {
 
                 if (copied && destination.exists() && destination.length() > 0L) {
                     val saved = Uri.fromFile(destination).toString()
-
                     if (!photoUris.contains(saved)) {
                         photoUris.add(0, saved)
                         added++
                     }
                 }
             } catch (_: Exception) {
-                // 접근할 수 없는 항목은 건너뜁니다.
             }
         }
 
@@ -1139,14 +1115,12 @@ class MainActivity : Activity() {
         } else {
             selectedPhotoUris.add(value)
         }
-
         showScreen()
     }
 
     private fun deleteStoredPhoto(value: String) {
         try {
             val uri = Uri.parse(value)
-
             if (uri.scheme == "file") {
                 uri.path?.let { path ->
                     val file = java.io.File(path)
@@ -1177,7 +1151,7 @@ class MainActivity : Activity() {
                 showScreen()
 
                 Toast.makeText(
-                    this,
+                    this@MainActivity,
                     "사진을 사진첩에서 삭제했습니다.",
                     Toast.LENGTH_SHORT
                 ).show()
@@ -1187,10 +1161,8 @@ class MainActivity : Activity() {
 
     private fun loadPhotos() {
         photoUris.clear()
-
         try {
             val data = JSONArray(prefs.getString("photos", "[]"))
-
             for (i in 0 until data.length()) {
                 photoUris.add(data.getString(i))
             }
@@ -1201,10 +1173,7 @@ class MainActivity : Activity() {
 
     private fun savePhotos() {
         val array = JSONArray()
-
-        photoUris.forEach {
-            array.put(it)
-        }
+        photoUris.forEach { array.put(it) }
 
         prefs.edit()
             .putString("photos", array.toString())
@@ -1256,6 +1225,296 @@ class MainActivity : Activity() {
             .apply()
     }
 
+    // ---------------------------------------------------------
+    // 지역 및 날씨 자동 확인
+    // ---------------------------------------------------------
+
+    private fun hasLocationPermission(): Boolean {
+        val coarse = checkSelfPermission(
+            Manifest.permission.ACCESS_COARSE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+
+        val fine = checkSelfPermission(
+            Manifest.permission.ACCESS_FINE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+
+        return coarse || fine
+    }
+
+    private fun refreshLocationWeather() {
+        if (!::diaryWeatherText.isInitialized) return
+
+        if (!hasLocationPermission()) {
+            diaryWeatherText.text = "📍 위치 권한을 허용해 주세요"
+
+            requestPermissions(
+                arrayOf(
+                    Manifest.permission.ACCESS_COARSE_LOCATION,
+                    Manifest.permission.ACCESS_FINE_LOCATION
+                ),
+                LOCATION_PERMISSION_REQUEST
+            )
+            return
+        }
+
+        diaryWeatherText.text = "📍 지역 확인 중 · 날씨 확인 중"
+
+        Thread {
+            try {
+                val manager =
+                    getSystemService(LOCATION_SERVICE) as LocationManager
+
+                val providers = manager.getProviders(true)
+                var bestLocation: Location? = null
+
+                for (provider in providers) {
+                    try {
+                        val candidate = manager.getLastKnownLocation(provider)
+
+                        if (candidate != null &&
+                            (bestLocation == null ||
+                                candidate.time > bestLocation.time)
+                        ) {
+                            bestLocation = candidate
+                        }
+                    } catch (_: SecurityException) {
+                    }
+                }
+
+                val previous = bestLocation
+
+                if (previous != null) {
+                    loadWeatherAndAddress(previous)
+                }
+
+                requestFreshLocation(manager)
+
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed &&
+                        ::diaryWeatherText.isInitialized &&
+                        previous == null
+                    ) {
+                        diaryWeatherText.text = "📍 현재 위치 확인 중..."
+                    }
+                }
+
+            } catch (_: Exception) {
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed &&
+                        ::diaryWeatherText.isInitialized
+                    ) {
+                        diaryWeatherText.text =
+                            "📍 위치를 확인할 수 없습니다."
+                    }
+                }
+            }
+        }.start()
+    }
+
+    private fun requestFreshLocation(manager: LocationManager) {
+        try {
+            if (!hasLocationPermission()) return
+
+            removeWeatherLocationUpdates()
+
+            val providers = manager.getProviders(true)
+
+            val provider = when {
+                providers.contains(LocationManager.NETWORK_PROVIDER) ->
+                    LocationManager.NETWORK_PROVIDER
+
+                providers.contains(LocationManager.GPS_PROVIDER) ->
+                    LocationManager.GPS_PROVIDER
+
+                else -> null
+            } ?: return
+
+            val listener = object : LocationListener {
+
+                override fun onLocationChanged(location: Location) {
+                    try {
+                        manager.removeUpdates(this)
+                    } catch (_: Exception) {
+                    }
+
+                    weatherLocationListener = null
+                    loadWeatherAndAddress(location)
+                }
+
+                @Deprecated("Deprecated")
+                override fun onStatusChanged(
+                    provider: String?,
+                    status: Int,
+                    extras: Bundle?
+                ) {
+                }
+
+                override fun onProviderEnabled(provider: String) {
+                }
+
+                override fun onProviderDisabled(provider: String) {
+                }
+            }
+
+            weatherLocationListener = listener
+
+            manager.requestLocationUpdates(
+                provider,
+                1000L,
+                0f,
+                listener,
+                Looper.getMainLooper()
+            )
+
+        } catch (_: SecurityException) {
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun removeWeatherLocationUpdates() {
+        try {
+            val listener = weatherLocationListener ?: return
+            val manager =
+                getSystemService(LOCATION_SERVICE) as LocationManager
+
+            manager.removeUpdates(listener)
+            weatherLocationListener = null
+
+        } catch (_: Exception) {
+            weatherLocationListener = null
+        }
+    }
+
+    private fun loadWeatherAndAddress(location: Location) {
+        Thread {
+            var area = "현재 위치"
+            var weather = "날씨 확인 실패"
+
+            try {
+                if (Geocoder.isPresent()) {
+                    val geocoder = Geocoder(this, Locale.KOREAN)
+
+                    @Suppress("DEPRECATION")
+                    val addresses = geocoder.getFromLocation(
+                        location.latitude,
+                        location.longitude,
+                        1
+                    )
+
+                    if (!addresses.isNullOrEmpty()) {
+                        val address = addresses[0]
+
+                        area = address.subLocality
+                            ?: address.locality
+                            ?: address.subAdminArea
+                            ?: address.adminArea
+                            ?: "현재 위치"
+                    }
+                }
+            } catch (_: Exception) {
+            }
+
+            var connection: HttpURLConnection? = null
+
+            try {
+                val url = URL(
+                    "https://api.open-meteo.com/v1/forecast" +
+                        "?latitude=${location.latitude}" +
+                        "&longitude=${location.longitude}" +
+                        "&current=temperature_2m,weather_code" +
+                        "&timezone=auto"
+                )
+
+                connection = url.openConnection() as HttpURLConnection
+                connection.connectTimeout = 10000
+                connection.readTimeout = 10000
+                connection.requestMethod = "GET"
+                connection.connect()
+
+                val response = connection.inputStream
+                    .bufferedReader()
+                    .use { it.readText() }
+
+                val json = JSONObject(response)
+                val current = json.getJSONObject("current")
+
+                val temperature = current.getDouble("temperature_2m")
+                val code = current.getInt("weather_code")
+
+                val description = when (code) {
+                    0 -> "맑음"
+                    1 -> "대체로 맑음"
+                    2 -> "구름 조금"
+                    3 -> "흐림"
+                    45, 48 -> "안개"
+                    51, 53, 55 -> "이슬비"
+                    56, 57 -> "어는 이슬비"
+                    61, 63, 65 -> "비"
+                    66, 67 -> "어는 비"
+                    71, 73, 75 -> "눈"
+                    77 -> "싸락눈"
+                    80, 81, 82 -> "소나기"
+                    85, 86 -> "눈 소나기"
+                    95, 96, 99 -> "뇌우"
+                    else -> "날씨 정보"
+                }
+
+                weather = "$description ${temperature.toInt()}°C"
+
+            } catch (_: Exception) {
+                weather = "날씨 확인 실패"
+            } finally {
+                connection?.disconnect()
+            }
+
+            val result = "📍 $area · $weather"
+
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed &&
+                    ::diaryWeatherText.isInitialized
+                ) {
+                    diaryWeatherText.text = result
+                }
+            }
+
+        }.start()
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(
+            requestCode,
+            permissions,
+            grantResults
+        )
+
+        if (requestCode == LOCATION_PERMISSION_REQUEST) {
+            if (grantResults.any {
+                    it == PackageManager.PERMISSION_GRANTED
+                }
+            ) {
+                refreshLocationWeather()
+            } else {
+                if (::diaryWeatherText.isInitialized) {
+                    diaryWeatherText.text = "📍 위치 권한이 필요합니다"
+                }
+
+                Toast.makeText(
+                    this,
+                    "지역과 날씨를 표시하려면 위치 권한을 허용해 주세요.",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
+
+    // ---------------------------------------------------------
+    // 날짜 및 화면 디자인
+    // ---------------------------------------------------------
+
     private fun today(): String =
         SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
 
@@ -1268,7 +1527,6 @@ class MainActivity : Activity() {
             cornerRadius = dp(radius).toFloat()
         }
 
-    // 딥 올리브 메탈릭 버튼
     private fun metallicOlive(radius: Int): GradientDrawable =
         GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
@@ -1283,7 +1541,6 @@ class MainActivity : Activity() {
             setDither(true)
         }
 
-    // 샴페인 실버 버튼
     private fun softSilver(radius: Int): GradientDrawable =
         GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
@@ -1338,6 +1595,10 @@ class MainActivity : Activity() {
             )
         }
     }
+
+    // ---------------------------------------------------------
+    // 백업 및 복원
+    // ---------------------------------------------------------
 
     private fun showBackupRestoreDialog() {
         AlertDialog.Builder(this)
@@ -1495,7 +1756,7 @@ class MainActivity : Activity() {
                 }
             } ?: throw Exception("백업 파일을 읽을 수 없습니다.")
 
-            // 기존 데이터는 유지하고 백업 데이터만 ID 기준으로 합칩니다.
+            // 기존 일기는 유지하고 ID가 같은 항목만 갱신합니다.
             val merged = (entries + importedEntries)
                 .associateBy { it.id }
                 .values
