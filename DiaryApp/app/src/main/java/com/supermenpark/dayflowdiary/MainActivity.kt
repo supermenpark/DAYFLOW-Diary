@@ -648,81 +648,51 @@ class MainActivity : Activity() {
         )
     }
 
-    private fun saveDiary() {
-        val title = titleInput.text.toString().trim()
-        val body = bodyInput.text.toString().trim()
+    
+private fun saveDiary() {
+    val title = titleInput.text.toString().trim()
+    val body = bodyInput.text.toString().trim()
 
-        if (title.isEmpty() && body.isEmpty()) {
-            Toast.makeText(this, "내용을 입력해 주세요.", Toast.LENGTH_SHORT).show()
-            return
-        }
-
-        val id = selectedId ?: System.currentTimeMillis()
-
-        val item = DiaryEntry(
-            id,
-            dateText.text.toString(),
-            title,
-            body
-        )
-
-        val index = entries.indexOfFirst { it.id == id }
-
-        if (index >= 0) {
-            entries[index] = item
-        } else {
-            entries.add(0, item)
-        }
-
-        persistEntries()
-        selectedId = id
-
+    if (title.isEmpty() && body.isEmpty()) {
         Toast.makeText(
             this,
-            "일기가 저장되었습니다.",
+            "내용을 입력해 주세요.",
             Toast.LENGTH_SHORT
         ).show()
+        return
     }
 
-    private fun buildMemoCollection(target: LinearLayout, sticky: Boolean) {
-        target.removeAllViews()
+    val id = selectedId ?: System.currentTimeMillis()
 
-        target.addView(
-            TextView(this).apply {
-                text = if (sticky) "나의 작은 기록들" else "소중한 하루의 기록"
-                textSize = 21f
-                typeface = Typeface.create("serif", Typeface.BOLD)
-                setTextColor(ink)
-                setPadding(dp(5), dp(10), dp(5), dp(8))
-            }
-        )
+    val item = DiaryEntry(
+        id,
+        dateText.text.toString(),
+        title,
+        body
+    )
 
-        target.addView(
-            TextView(this).apply {
-                text = if (sticky) {
-                    "메모지를 좌우로 넘겨 기록을 살펴보세요."
-                } else {
-                    "아이보리 종이 위에 쌓인 나의 일기입니다."
-                }
-                textSize = 13f
-                setTextColor(Color.GRAY)
-                setPadding(dp(5), 0, dp(5), dp(18))
-            }
-        )
+    val index = entries.indexOfFirst { it.id == id }
 
-        target.addView(
-            TextView(this).apply {
-                text = "+ 새 일기 작성하기"
-                textSize = 14f
-                gravity = Gravity.CENTER
-                setTextColor(ink)
-                setPadding(dp(12), dp(13), dp(12), dp(13))
-                background = softSilver(10)
-                elevation = dp(3).toFloat()
-                setOnClickListener {
-                    currentMode = 0
-                    showScreen()
-                }
+    if (index >= 0) {
+        entries[index] = item
+    } else {
+        entries.add(0, item)
+    }
+
+    persistEntries()
+
+    selectedId = null
+    currentMode = 0
+
+    Toast.makeText(
+        this,
+        "일기가 저장되었습니다.",
+        Toast.LENGTH_SHORT
+    ).show()
+
+    showScreen()
+}
+
             },
             LinearLayout.LayoutParams(-1, -2)
         )
