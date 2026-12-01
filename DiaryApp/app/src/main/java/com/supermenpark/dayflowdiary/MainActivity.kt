@@ -1,4 +1,3 @@
-
 package com.supermenpark.dayflowdiary
 
 import android.Manifest
@@ -566,7 +565,6 @@ class MainActivity : Activity() {
         header.addView(diaryWeatherText)
         sheet.addView(header)
 
-        // 지역과 날씨를 자동으로 확인합니다.
         refreshLocationWeather()
 
         dateText = TextView(this).apply {
@@ -648,170 +646,87 @@ class MainActivity : Activity() {
         )
     }
 
-    
-private fun saveDiary() {
-    val title = titleInput.text.toString().trim()
-    val body = bodyInput.text.toString().trim()
+    private fun saveDiary() {
+        val title = titleInput.text.toString().trim()
+        val body = bodyInput.text.toString().trim()
 
-    if (title.isEmpty() && body.isEmpty()) {
-        Toast.makeText(
-            this,
-            "내용을 입력해 주세요.",
-            Toast.LENGTH_SHORT
-        ).show()
-        return
-    }
-
-    val id = selectedId ?: System.currentTimeMillis()
-
-    val item = DiaryEntry(
-        id,
-        dateText.text.toString(),
-        title,
-        body
-    )
-
-    val index = entries.indexOfFirst { it.id == id }
-
-    if (index >= 0) {
-        entries[index] = item
-    } else {
-        entries.add(0, item)
-    }
-
-    persistEntries()
-
-    selectedId = null
-    currentMode = 0
-
-    Toast.makeText(
-        this,
-        "일기가 저장되었습니다.",
-        Toast.LENGTH_SHORT
-    ).show()
-
-    showScreen()
-}
-
-            },
-            LinearLayout.LayoutParams(-1, -2)
-        )
-
-        if (entries.isEmpty()) {
-            target.addView(
-                TextView(this).apply {
-                    text = "\n\n아직 기록이 없습니다.\n첫 번째 하루를 기록해 보세요."
-                    textSize = 15f
-                    gravity = Gravity.CENTER
-                    setTextColor(Color.GRAY)
-                    setPadding(dp(10), dp(35), dp(10), dp(35))
-                }
-            )
+        if (title.isEmpty() && body.isEmpty()) {
+            Toast.makeText(this, "내용을 입력해 주세요.", Toast.LENGTH_SHORT).show()
             return
         }
 
-        val horizontal = HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            setPadding(0, dp(15), 0, dp(15))
+        val id = selectedId ?: System.currentTimeMillis()
+
+        val item = DiaryEntry(
+            id,
+            dateText.text.toString(),
+            title,
+            body
+        )
+
+        val index = entries.indexOfFirst { it.id == id }
+
+        if (index >= 0) {
+            entries[index] = item
+        } else {
+            entries.add(0, item)
         }
 
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.TOP
-        }
+        persistEntries()
 
-        entries.forEachIndexed { index, item ->
-            val color = if (!sticky) {
-                paper
-            } else {
-                when (index % 4) {
-                    0 -> Color.rgb(255, 242, 190)
-                    1 -> Color.rgb(230, 239, 215)
-                    2 -> Color.rgb(246, 226, 218)
-                    else -> Color.rgb(232, 231, 245)
-                }
-            }
+        selectedId = null
+        currentMode = 0
 
-            val card = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(17), dp(20), dp(17), dp(17))
-                setBackground(rounded(color, if (sticky) 5 else 8))
-                elevation = dp(3).toFloat()
+        Toast.makeText(
+            this,
+            "일기가 저장되었습니다.",
+            Toast.LENGTH_SHORT
+        ).show()
 
-                setOnClickListener {
-                    currentMode = 0
-                    showScreen()
-                    buildDiary(content, item)
-                }
-            }
+        showScreen()
+    }
 
-            card.addView(
-                TextView(this).apply {
-                    text = item.date
-                    textSize = 11f
-                    setTextColor(accent)
-                }
-            )
-
-            card.addView(
-                TextView(this).apply {
-                    text = item.title.ifBlank { "제목 없는 일기" }
-                    textSize = if (sticky) 16f else 19f
-                    typeface = Typeface.create("serif", Typeface.BOLD)
-                    setTextColor(ink)
-                    setPadding(0, dp(13), 0, dp(12))
-                    maxLines = 2
-                }
-            )
-
-            card.addView(
-                TextView(this).apply {
-                    text = item.body.ifBlank { "내용 없음" }
-                    textSize = 13f
-                    setTextColor(ink)
-                    maxLines = if (sticky) 7 else 12
-                    setLineSpacing(dp(3).toFloat(), 1f)
-                }
-      
     private fun buildMemoCollection(target: LinearLayout, sticky: Boolean) {
         target.removeAllViews()
 
         target.addView(
             TextView(this).apply {
-                text = if (sticky) "포스트잇 모아보기" else "세로 메모지"
-                textSize = 23f
+                text = if (sticky) "나의 작은 기록들" else "소중한 하루의 기록"
+                textSize = 21f
                 typeface = Typeface.create("serif", Typeface.BOLD)
                 setTextColor(ink)
-                setPadding(dp(5), dp(12), dp(5), dp(6))
+                setPadding(dp(5), dp(10), dp(5), dp(8))
             }
         )
 
         target.addView(
             TextView(this).apply {
                 text = if (sticky) {
-                    "기억하고 싶은 순간을 모아보세요."
+                    "메모지를 좌우로 넘겨 기록을 살펴보세요."
                 } else {
-                    "나의 하루를 기록한 일기 모음입니다."
+                    "아이보리 종이 위에 쌓인 나의 일기입니다."
                 }
                 textSize = 13f
                 setTextColor(Color.GRAY)
-                setPadding(dp(5), 0, dp(5), dp(12))
+                setPadding(dp(5), 0, dp(5), dp(18))
             }
         )
 
         target.addView(
             TextView(this).apply {
-                text = "+ 새 일기 쓰기"
-                textSize = 15f
+                text = "+ 새 일기 작성하기"
+                textSize = 14f
                 gravity = Gravity.CENTER
-                setTextColor(accent)
-                setPadding(dp(10), dp(22), dp(10), dp(15))
+                setTextColor(ink)
+                setPadding(dp(12), dp(13), dp(12), dp(13))
+                background = softSilver(10)
+                elevation = dp(3).toFloat()
                 setOnClickListener {
                     currentMode = 0
                     showScreen()
-                    buildDiary(content)
                 }
-            }
+            },
+            LinearLayout.LayoutParams(-1, -2)
         )
 
         if (entries.isEmpty()) {
@@ -913,8 +828,7 @@ private fun saveDiary() {
 
         horizontal.addView(row)
         target.addView(horizontal, LinearLayout.LayoutParams(-1, -2))
-    }
-
+    }    private fun buildPhotoAlbum(target: LinearLayout) {
         target.removeAllViews()
 
         target.addView(
@@ -1309,9 +1223,7 @@ private fun saveDiary() {
         prefs.edit()
             .putString("entries", data.toString())
             .apply()
-    }
-
-    // ---------------------------------------------------------
+    }    // ---------------------------------------------------------
     // 지역 및 날씨 자동 확인
     // ---------------------------------------------------------
 
