@@ -772,6 +772,123 @@ private fun saveDiary() {
                     maxLines = if (sticky) 7 else 12
                     setLineSpacing(dp(3).toFloat(), 1f)
                 }
+      
+    private fun buildMemoCollection(target: LinearLayout, sticky: Boolean) {
+        target.removeAllViews()
+
+        target.addView(
+            TextView(this).apply {
+                text = if (sticky) "포스트잇 모아보기" else "세로 메모지"
+                textSize = 23f
+                typeface = Typeface.create("serif", Typeface.BOLD)
+                setTextColor(ink)
+                setPadding(dp(5), dp(12), dp(5), dp(6))
+            }
+        )
+
+        target.addView(
+            TextView(this).apply {
+                text = if (sticky) {
+                    "기억하고 싶은 순간을 모아보세요."
+                } else {
+                    "나의 하루를 기록한 일기 모음입니다."
+                }
+                textSize = 13f
+                setTextColor(Color.GRAY)
+                setPadding(dp(5), 0, dp(5), dp(12))
+            }
+        )
+
+        target.addView(
+            TextView(this).apply {
+                text = "+ 새 일기 쓰기"
+                textSize = 15f
+                gravity = Gravity.CENTER
+                setTextColor(accent)
+                setPadding(dp(10), dp(22), dp(10), dp(15))
+                setOnClickListener {
+                    currentMode = 0
+                    showScreen()
+                    buildDiary(content)
+                }
+            }
+        )
+
+        if (entries.isEmpty()) {
+            target.addView(
+                TextView(this).apply {
+                    text = "\n\n아직 기록이 없습니다.\n첫 번째 하루를 기록해 보세요."
+                    textSize = 15f
+                    gravity = Gravity.CENTER
+                    setTextColor(Color.GRAY)
+                    setPadding(dp(10), dp(35), dp(10), dp(35))
+                }
+            )
+            return
+        }
+
+        val horizontal = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            setPadding(0, dp(15), 0, dp(15))
+        }
+
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.TOP
+        }
+
+        entries.forEachIndexed { index, item ->
+            val color = if (!sticky) {
+                paper
+            } else {
+                when (index % 4) {
+                    0 -> Color.rgb(255, 242, 190)
+                    1 -> Color.rgb(230, 239, 215)
+                    2 -> Color.rgb(246, 226, 218)
+                    else -> Color.rgb(232, 231, 245)
+                }
+            }
+
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(17), dp(20), dp(17), dp(17))
+                setBackground(rounded(color, if (sticky) 5 else 8))
+                elevation = dp(3).toFloat()
+
+                setOnClickListener {
+                    currentMode = 0
+                    showScreen()
+                    buildDiary(content, item)
+                }
+            }
+
+            card.addView(
+                TextView(this).apply {
+                    text = item.date
+                    textSize = 11f
+                    setTextColor(accent)
+                }
+            )
+
+            card.addView(
+                TextView(this).apply {
+                    text = item.title.ifBlank { "제목 없는 일기" }
+                    textSize = if (sticky) 16f else 19f
+                    typeface = Typeface.create("serif", Typeface.BOLD)
+                    setTextColor(ink)
+                    setPadding(0, dp(13), 0, dp(12))
+                    maxLines = 2
+                }
+            )
+
+            card.addView(
+                TextView(this).apply {
+                    text = item.body.ifBlank { "내용 없음" }
+                    textSize = 13f
+                    setTextColor(ink)
+                    maxLines = if (sticky) 7 else 12
+                    setLineSpacing(dp(3).toFloat(), 1f)
+                }
             )
 
             card.addView(
@@ -798,7 +915,6 @@ private fun saveDiary() {
         target.addView(horizontal, LinearLayout.LayoutParams(-1, -2))
     }
 
-    private fun buildPhotoAlbum(target: LinearLayout) {
         target.removeAllViews()
 
         target.addView(
