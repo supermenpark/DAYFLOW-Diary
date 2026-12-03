@@ -6,9 +6,8 @@ import android.app.AlertDialog
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
-import android.graphics.Matrix
-import androidx.exifinterface.media.ExifInterface
 import android.graphics.Color
+import android.graphics.Matrix
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
@@ -23,6 +22,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.widget.*
+import androidx.exifinterface.media.ExifInterface
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -1322,6 +1322,7 @@ class MainActivity : Activity() {
             .putString("entries", data.toString())
             .apply()
     }
+
     // ---------------------------------------------------------
     // 지역 및 날씨 자동 확인
     // ---------------------------------------------------------
@@ -1887,4 +1888,3 @@ class MainActivity : Activity() {
         }
     }
 }
-
