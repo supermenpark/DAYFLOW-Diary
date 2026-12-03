@@ -6,6 +6,8 @@ import android.app.AlertDialog
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import androidx.exifinterface.media.ExifInterface
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
@@ -605,7 +607,6 @@ class MainActivity : Activity() {
             },
             LinearLayout.LayoutParams(-1, dp(1))
         )
-
         bodyInput = EditText(this).apply {
             hint = "오늘 있었던 일들을 자유롭게 적어보세요.\n\n기억하고 싶은 순간도 좋고,\n마음속에 담아둔 이야기도 좋습니다.\n\n이곳은 나만의 작은 기록 공간입니다."
             setText(entry?.body ?: "")
@@ -828,7 +829,9 @@ class MainActivity : Activity() {
 
         horizontal.addView(row)
         target.addView(horizontal, LinearLayout.LayoutParams(-1, -2))
-    }    private fun buildPhotoAlbum(target: LinearLayout) {
+    }
+
+    private fun buildPhotoAlbum(target: LinearLayout) {
         target.removeAllViews()
 
         target.addView(
@@ -847,6 +850,30 @@ class MainActivity : Activity() {
                 textSize = 13f
                 setTextColor(Color.GRAY)
                 setPadding(dp(5), 0, dp(5), dp(18))
+            }
+        )
+
+        // 동영상 전용 화면으로 이동
+        target.addView(
+            TextView(this).apply {
+                text = "▶  나의 동영상첩 열기"
+                textSize = 14f
+                gravity = Gravity.CENTER
+                setTextColor(ink)
+                setPadding(dp(12), dp(14), dp(12), dp(14))
+                background = softSilver(10)
+                elevation = dp(3).toFloat()
+                setOnClickListener {
+                    startActivity(
+                        Intent(
+                            this@MainActivity,
+                            VideoGalleryActivity::class.java
+                        )
+                    )
+                }
+            },
+            LinearLayout.LayoutParams(-1, -2).apply {
+                setMargins(0, 0, 0, dp(10))
             }
         )
 
@@ -959,7 +986,7 @@ class MainActivity : Activity() {
                 background = rounded(Color.rgb(230, 226, 215), 7)
 
                 try {
-                    setImageURI(Uri.parse(value))
+                    setImageBitmap(loadCorrectedPhoto(value, 700))
                 } catch (_: Exception) {
                     setBackgroundColor(Color.LTGRAY)
                 }
@@ -1131,9 +1158,80 @@ class MainActivity : Activity() {
         }
     }
 
+    // 사진의 EXIF 방향 정보를 읽어 원래 방향으로 표시
+    private fun loadCorrectedPhoto(
+        value: String,
+        maxSide: Int
+    ): android.graphics.Bitmap? {
+
+        val path = Uri.parse(value).path ?: return null
+
+        val bounds = BitmapFactory.Options().apply {
+            inJustDecodeBounds = true
+        }
+
+        BitmapFactory.decodeFile(path, bounds)
+
+        var sample = 1
+
+        while (
+            bounds.outWidth / sample > maxSide * 2 ||
+            bounds.outHeight / sample > maxSide * 2
+        ) {
+            sample *= 2
+        }
+
+        val bitmap = BitmapFactory.decodeFile(
+            path,
+            BitmapFactory.Options().apply {
+                inSampleSize = sample.coerceAtLeast(1)
+            }
+        ) ?: return null
+
+        val orientation = try {
+            ExifInterface(path).getAttributeInt(
+                ExifInterface.TAG_ORIENTATION,
+                ExifInterface.ORIENTATION_NORMAL
+            )
+        } catch (_: Exception) {
+            ExifInterface.ORIENTATION_NORMAL
+        }
+
+        val degrees = when (orientation) {
+            ExifInterface.ORIENTATION_ROTATE_90,
+            ExifInterface.ORIENTATION_TRANSPOSE -> 90f
+
+            ExifInterface.ORIENTATION_ROTATE_180,
+            ExifInterface.ORIENTATION_FLIP_VERTICAL -> 180f
+
+            ExifInterface.ORIENTATION_ROTATE_270,
+            ExifInterface.ORIENTATION_TRANSVERSE -> 270f
+
+            else -> 0f
+        }
+
+        if (degrees == 0f) return bitmap
+
+        val matrix = Matrix().apply {
+            postRotate(degrees)
+        }
+
+        return android.graphics.Bitmap.createBitmap(
+            bitmap,
+            0,
+            0,
+            bitmap.width,
+            bitmap.height,
+            matrix,
+            true
+        ).also {
+            if (it !== bitmap) bitmap.recycle()
+        }
+    }
+
     private fun showPhoto(value: String) {
         val image = ImageView(this).apply {
-            setImageURI(Uri.parse(value))
+            setImageBitmap(loadCorrectedPhoto(value, 1800))
             scaleType = ImageView.ScaleType.FIT_CENTER
             adjustViewBounds = true
             setBackgroundColor(Color.BLACK)
@@ -1223,7 +1321,8 @@ class MainActivity : Activity() {
         prefs.edit()
             .putString("entries", data.toString())
             .apply()
-    }    // ---------------------------------------------------------
+    }
+    // ---------------------------------------------------------
     // 지역 및 날씨 자동 확인
     // ---------------------------------------------------------
 
