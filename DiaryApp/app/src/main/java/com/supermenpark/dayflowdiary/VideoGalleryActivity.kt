@@ -399,3 +399,4 @@ class VideoGalleryActivity : Activity() {
         (value * resources.displayMetrics.density).toInt()
 }
 
+
