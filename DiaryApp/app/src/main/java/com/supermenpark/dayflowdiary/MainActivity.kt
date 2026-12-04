@@ -18,7 +18,10 @@ import android.location.LocationListener
 import android.location.LocationManager
 import android.net.Uri
 import android.os.Bundle
+import android.os.Environment
 import android.os.Looper
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -26,7 +29,7 @@ import android.widget.*
 import androidx.exifinterface.media.ExifInterface
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.ByteArrayOutputStream
+import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.text.SimpleDateFormat
@@ -66,10 +69,14 @@ class MainActivity : Activity() {
     private var weatherLocationListener: LocationListener? = null
 
     private var selectedId: Long? = null
+    private var selectedMood: String = "차분함"
+    private var searchQuery: String = ""
     private var currentMode = 0
     private var drawerOpen = false
     private var touchStartX = 0f
     private var touchStartY = 0f
+
+    private val moodOptions = listOf("차분함", "좋음", "설렘", "피곤함", "감사")
 
     private val paper = Color.rgb(255, 253, 246)
     private val pageBackground = Color.rgb(244, 240, 229)
@@ -82,7 +89,8 @@ class MainActivity : Activity() {
         val id: Long,
         val date: String,
         val title: String,
-        val body: String
+        val body: String,
+        val mood: String = "차분함"
     )
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -155,9 +163,9 @@ class MainActivity : Activity() {
                 background = GradientDrawable(
                     GradientDrawable.Orientation.BOTTOM_TOP,
                     intArrayOf(
-                        0x99000000.toInt(),
-                        0x22000000,
-                        0x44000000
+                        0xB8000000.toInt(),
+                        0x55000000,
+                        0x77000000
                     )
                 )
             },
@@ -173,7 +181,7 @@ class MainActivity : Activity() {
                 gravity = Gravity.CENTER
                 setPadding(dp(24), dp(12), dp(24), dp(12))
                 maxLines = 2
-                setShadowLayer(5f, 1f, 2f, Color.BLACK)
+                setShadowLayer(6f, 0f, 2f, Color.BLACK)
             },
             FrameLayout.LayoutParams(-1, -2, Gravity.CENTER)
         )
@@ -530,9 +538,24 @@ class MainActivity : Activity() {
             .start()
     }
 
+    private fun formatDateWithWeekday(rawDate: String): String {
+        return try {
+            val parser = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
+            val parsed = parser.parse(rawDate) ?: return rawDate
+            val weekday = SimpleDateFormat("E", Locale.KOREAN).format(parsed)
+            "$rawDate ($weekday)"
+        } catch (_: Exception) {
+            rawDate
+        }
+    }
+
+    private fun extractRawDate(displayDate: String): String {
+        return displayDate.substringBefore(" ").trim()
+    }
+
     private fun openDatePickerForDiary() {
         val cal = Calendar.getInstance()
-        val parts = dateText.text.toString().split("-")
+        val parts = extractRawDate(dateText.text.toString()).split("-")
         if (parts.size == 3) {
             parts[0].toIntOrNull()?.let { cal.set(Calendar.YEAR, it) }
             parts[1].toIntOrNull()?.let { cal.set(Calendar.MONTH, (it - 1).coerceIn(0, 11)) }
@@ -544,7 +567,7 @@ class MainActivity : Activity() {
             { _, year, month, dayOfMonth ->
                 val mm = String.format(Locale.getDefault(), "%02d", month + 1)
                 val dd = String.format(Locale.getDefault(), "%02d", dayOfMonth)
-                dateText.text = "$year-$mm-$dd"
+                dateText.text = formatDateWithWeekday("$year-$mm-$dd")
             },
             cal.get(Calendar.YEAR),
             cal.get(Calendar.MONTH),
@@ -571,11 +594,12 @@ class MainActivity : Activity() {
     private fun buildDiary(target: LinearLayout, entry: DiaryEntry? = null) {
         target.removeAllViews()
         selectedId = entry?.id
+        selectedMood = entry?.mood?.ifBlank { "차분함" } ?: "차분함"
 
         val sheet = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(23), dp(25), dp(23), dp(25))
-            setBackground(rounded(paper, 8))
+            background = rounded(paper, 8)
             elevation = dp(3).toFloat()
         }
 
@@ -610,14 +634,65 @@ class MainActivity : Activity() {
         refreshLocationWeather()
 
         dateText = TextView(this).apply {
-            text = entry?.date ?: today()
+            text = formatDateWithWeekday(entry?.date ?: today())
             textSize = 14f
             setTextColor(accent)
-            setPadding(0, dp(15), 0, dp(20))
+            setPadding(0, dp(15), 0, dp(12))
             setOnClickListener { openDatePickerForDiary() }
         }
 
         sheet.addView(dateText)
+
+        val moodRow = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            setPadding(0, 0, 0, dp(14))
+        }
+
+        val moodContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
+        moodContainer.addView(
+            TextView(this).apply {
+                text = "오늘 기분 "
+                textSize = 12f
+                setTextColor(Color.GRAY)
+                setPadding(0, 0, dp(6), 0)
+            }
+        )
+
+        val moodChipViews = mutableListOf<Pair<String, TextView>>()
+
+        moodOptions.forEach { mood ->
+            val chip = TextView(this).apply {
+                text = mood
+                textSize = 12f
+                gravity = Gravity.CENTER
+                setPadding(dp(11), dp(6), dp(11), dp(6))
+                val active = selectedMood == mood
+                setTextColor(if (active) Color.WHITE else ink)
+                background = if (active) metallicOlive(14) else softSilver(14)
+                setOnClickListener {
+                    selectedMood = mood
+                    moodChipViews.forEach { (label, view) ->
+                        val isNowSelected = label == selectedMood
+                        view.setTextColor(if (isNowSelected) Color.WHITE else ink)
+                        view.background = if (isNowSelected) metallicOlive(14) else softSilver(14)
+                    }
+                }
+            }
+            moodChipViews.add(mood to chip)
+            moodContainer.addView(
+                chip,
+                LinearLayout.LayoutParams(-2, -2).apply {
+                    setMargins(0, 0, dp(6), 0)
+                }
+            )
+        }
+
+        moodRow.addView(moodContainer)
+        sheet.addView(moodRow)
 
         sheet.addView(
             TextView(this).apply {
@@ -712,12 +787,14 @@ class MainActivity : Activity() {
         }
 
         val id = selectedId ?: System.currentTimeMillis()
+        val rawDate = extractRawDate(dateText.text.toString())
 
         val item = DiaryEntry(
             id,
-            dateText.text.toString(),
+            rawDate,
             title,
-            body
+            body,
+            selectedMood
         )
 
         val index = entries.indexOfFirst { it.id == id }
@@ -764,7 +841,29 @@ class MainActivity : Activity() {
                 }
                 textSize = 13f
                 setTextColor(Color.GRAY)
-                setPadding(dp(5), 0, dp(5), dp(18))
+                setPadding(dp(5), 0, dp(5), dp(14))
+            }
+        )
+
+        val searchBox = EditText(this).apply {
+            hint = "제목, 내용, 날짜, 기분으로 검색..."
+            setText(searchQuery)
+            textSize = 14f
+            setTextColor(ink)
+            setHintTextColor(Color.rgb(160, 154, 140))
+            setSingleLine(true)
+            setPadding(dp(14), dp(11), dp(14), dp(11))
+            background = GradientDrawable().apply {
+                setColor(paper)
+                cornerRadius = dp(10).toFloat()
+                setStroke(dp(1), Color.rgb(216, 209, 194))
+            }
+        }
+
+        target.addView(
+            searchBox,
+            LinearLayout.LayoutParams(-1, -2).apply {
+                setMargins(0, 0, 0, dp(10))
             }
         )
 
@@ -785,105 +884,140 @@ class MainActivity : Activity() {
             LinearLayout.LayoutParams(-1, -2)
         )
 
-        if (entries.isEmpty()) {
-            target.addView(
-                TextView(this).apply {
-                    text = "\n\n아직 기록이 없습니다.\n첫 번째 하루를 기록해 보세요."
-                    textSize = 15f
-                    gravity = Gravity.CENTER
-                    setTextColor(Color.GRAY)
-                    setPadding(dp(10), dp(35), dp(10), dp(35))
-                }
-            )
-            return
+        val cardsArea = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
         }
+        target.addView(cardsArea, LinearLayout.LayoutParams(-1, -2))
 
-        val horizontal = HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            setPadding(0, dp(15), 0, dp(15))
-        }
-
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.TOP
-        }
-
-        entries.forEachIndexed { index, item ->
-            val color = if (!sticky) {
-                paper
+        fun renderFilteredCards(keyword: String) {
+            cardsArea.removeAllViews()
+            val q = keyword.trim().lowercase(Locale.getDefault())
+            val filtered = if (q.isEmpty()) {
+                entries
             } else {
-                when (index % 4) {
-                    0 -> Color.rgb(255, 242, 190)
-                    1 -> Color.rgb(230, 239, 215)
-                    2 -> Color.rgb(246, 226, 218)
-                    else -> Color.rgb(232, 231, 245)
+                entries.filter {
+                    it.title.lowercase(Locale.getDefault()).contains(q) ||
+                        it.body.lowercase(Locale.getDefault()).contains(q) ||
+                        it.date.lowercase(Locale.getDefault()).contains(q) ||
+                        it.mood.lowercase(Locale.getDefault()).contains(q)
                 }
             }
 
-            val card = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(17), dp(20), dp(17), dp(17))
-                setBackground(rounded(color, if (sticky) 5 else 8))
-                elevation = dp(3).toFloat()
-
-                setOnClickListener {
-                    currentMode = 0
-                    showScreen()
-                    buildDiary(content, item)
-                }
+            if (filtered.isEmpty()) {
+                cardsArea.addView(
+                    TextView(this).apply {
+                        text = if (entries.isEmpty()) {
+                            "\n\n아직 기록이 없습니다.\n첫 번째 하루를 기록해 보세요."
+                        } else {
+                            "\n\n검색 조건에 맞는 기록이 없습니다."
+                        }
+                        textSize = 15f
+                        gravity = Gravity.CENTER
+                        setTextColor(Color.GRAY)
+                        setPadding(dp(10), dp(35), dp(10), dp(35))
+                    }
+                )
+                return
             }
 
-            card.addView(
-                TextView(this).apply {
-                    text = item.date
-                    textSize = 11f
-                    setTextColor(accent)
-                }
-            )
+            val horizontal = HorizontalScrollView(this).apply {
+                isHorizontalScrollBarEnabled = false
+                setPadding(0, dp(15), 0, dp(15))
+            }
 
-            card.addView(
-                TextView(this).apply {
-                    text = item.title.ifBlank { "제목 없는 일기" }
-                    textSize = if (sticky) 16f else 19f
-                    typeface = Typeface.create("serif", Typeface.BOLD)
-                    setTextColor(ink)
-                    setPadding(0, dp(13), 0, dp(12))
-                    maxLines = 2
-                }
-            )
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.TOP
+            }
 
-            card.addView(
-                TextView(this).apply {
-                    text = item.body.ifBlank { "내용 없음" }
-                    textSize = 13f
-                    setTextColor(ink)
-                    maxLines = if (sticky) 7 else 12
-                    setLineSpacing(dp(3).toFloat(), 1f)
+            filtered.forEachIndexed { index, item ->
+                val color = if (!sticky) {
+                    paper
+                } else {
+                    when (index % 4) {
+                        0 -> Color.rgb(255, 242, 190)
+                        1 -> Color.rgb(230, 239, 215)
+                        2 -> Color.rgb(246, 226, 218)
+                        else -> Color.rgb(232, 231, 245)
+                    }
                 }
-            )
 
-            card.addView(
-                TextView(this).apply {
-                    text = "기록 열기  →"
-                    textSize = 12f
-                    setTextColor(accent)
-                    setPadding(0, dp(15), 0, 0)
-                }
-            )
+                val card = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(17), dp(20), dp(17), dp(17))
+                    background = rounded(color, if (sticky) 5 else 8)
+                    elevation = dp(3).toFloat()
 
-            row.addView(
-                card,
-                LinearLayout.LayoutParams(
-                    dp(if (sticky) 155 else 245),
-                    dp(if (sticky) 230 else 340)
-                ).apply {
-                    setMargins(dp(5), dp(5), dp(12), dp(10))
+                    setOnClickListener {
+                        currentMode = 0
+                        showScreen()
+                        buildDiary(content, item)
+                    }
                 }
-            )
+
+                card.addView(
+                    TextView(this).apply {
+                        text = "${formatDateWithWeekday(item.date)} · ${item.mood}"
+                        textSize = 11f
+                        setTextColor(accent)
+                    }
+                )
+
+                card.addView(
+                    TextView(this).apply {
+                        text = item.title.ifBlank { "제목 없는 일기" }
+                        textSize = if (sticky) 16f else 19f
+                        typeface = Typeface.create("serif", Typeface.BOLD)
+                        setTextColor(ink)
+                        setPadding(0, dp(13), 0, dp(12))
+                        maxLines = 2
+                    }
+                )
+
+                card.addView(
+                    TextView(this).apply {
+                        text = item.body.ifBlank { "내용 없음" }
+                        textSize = 13f
+                        setTextColor(ink)
+                        maxLines = if (sticky) 7 else 12
+                        setLineSpacing(dp(3).toFloat(), 1f)
+                    }
+                )
+
+                card.addView(
+                    TextView(this).apply {
+                        text = "기록 열기  →"
+                        textSize = 12f
+                        setTextColor(accent)
+                        setPadding(0, dp(15), 0, 0)
+                    }
+                )
+
+                row.addView(
+                    card,
+                    LinearLayout.LayoutParams(
+                        dp(if (sticky) 155 else 245),
+                        dp(if (sticky) 230 else 340)
+                    ).apply {
+                        setMargins(dp(5), dp(5), dp(12), dp(10))
+                    }
+                )
+            }
+
+            horizontal.addView(row)
+            cardsArea.addView(horizontal, LinearLayout.LayoutParams(-1, -2))
         }
 
-        horizontal.addView(row)
-        target.addView(horizontal, LinearLayout.LayoutParams(-1, -2))
+        renderFilteredCards(searchQuery)
+
+        searchBox.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                searchQuery = s?.toString() ?: ""
+                renderFilteredCards(searchQuery)
+            }
+            override fun afterTextChanged(s: Editable?) {}
+        })
     }
 
     private fun buildPhotoAlbum(target: LinearLayout) {
@@ -1145,6 +1279,7 @@ class MainActivity : Activity() {
 
     private fun openPhotoPicker() {
         try {
+            @Suppress("DEPRECATION")
             startActivityForResult(
                 Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
@@ -1164,6 +1299,34 @@ class MainActivity : Activity() {
                 Toast.LENGTH_SHORT
             ).show()
         }
+    }
+
+    private fun publicDiaryDir(): File {
+        val docsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS)
+        return File(docsDir, "DAYFLOW-Diary").apply {
+            if (!exists()) mkdirs()
+        }
+    }
+
+    private fun publicDiaryEntriesFile(): File {
+        return File(publicDiaryDir(), "entries.json")
+    }
+
+    private fun publicPhotoDir(): File {
+        val picturesDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES)
+        return File(picturesDir, "DAYFLOW-Diary").apply {
+            if (!exists()) mkdirs()
+        }
+    }
+
+    private fun isImageFile(file: File): Boolean {
+        if (!file.isFile || file.length() <= 0L) return false
+        val name = file.name.lowercase(Locale.ROOT)
+        return name.endsWith(".jpg") ||
+            name.endsWith(".jpeg") ||
+            name.endsWith(".png") ||
+            name.endsWith(".webp") ||
+            name.endsWith(".gif")
     }
 
     @Deprecated("Deprecated in Android")
@@ -1204,12 +1367,10 @@ class MainActivity : Activity() {
         }
 
         var added = 0
+        val folder = publicPhotoDir()
 
         picked.forEach { photoUri ->
             try {
-                val folder = java.io.File(filesDir, "diary_photos")
-                if (!folder.exists()) folder.mkdirs()
-
                 val extension = when (
                     contentResolver.getType(photoUri)?.lowercase(Locale.ROOT)
                 ) {
@@ -1219,7 +1380,7 @@ class MainActivity : Activity() {
                     else -> ".jpg"
                 }
 
-                val destination = java.io.File(
+                val destination = File(
                     folder,
                     "photo_${System.currentTimeMillis()}_${Random.nextInt(100000)}$extension"
                 )
@@ -1267,7 +1428,7 @@ class MainActivity : Activity() {
             val uri = Uri.parse(value)
             if (uri.scheme == "file") {
                 uri.path?.let { path ->
-                    val file = java.io.File(path)
+                    val file = File(path)
                     if (file.exists()) file.delete()
                 }
             }
@@ -1279,7 +1440,6 @@ class MainActivity : Activity() {
         value: String,
         maxSide: Int
     ): android.graphics.Bitmap? {
-
         val path = Uri.parse(value).path ?: return null
 
         val bounds = BitmapFactory.Options().apply {
@@ -1378,11 +1538,32 @@ class MainActivity : Activity() {
         try {
             val data = JSONArray(prefs.getString("photos", "[]"))
             for (i in 0 until data.length()) {
-                photoUris.add(data.getString(i))
+                val uriStr = data.getString(i)
+                val path = Uri.parse(uriStr).path
+                if (path != null && File(path).exists() && !photoUris.contains(uriStr)) {
+                    photoUris.add(uriStr)
+                }
             }
         } catch (_: Exception) {
             photoUris.clear()
         }
+
+        try {
+            val diskFiles = publicPhotoDir().listFiles()
+                ?.filter { isImageFile(it) }
+                ?.sortedByDescending { it.lastModified() }
+                ?: emptyList()
+
+            diskFiles.forEach { file ->
+                val uriStr = Uri.fromFile(file).toString()
+                if (!photoUris.contains(uriStr)) {
+                    photoUris.add(uriStr)
+                }
+            }
+        } catch (_: Exception) {
+        }
+
+        savePhotos()
     }
 
     private fun savePhotos() {
@@ -1394,29 +1575,61 @@ class MainActivity : Activity() {
             .apply()
     }
 
+    private fun parseEntriesJson(raw: String) {
+        entries.clear()
+        val data = JSONArray(raw)
+        for (i in 0 until data.length()) {
+            val item = data.getJSONObject(i)
+            entries.add(
+                DiaryEntry(
+                    item.optLong("id"),
+                    item.optString("date"),
+                    item.optString("title"),
+                    item.optString("body"),
+                    item.optString("mood", "차분함")
+                )
+            )
+        }
+        entries.sortByDescending { it.id }
+    }
+
     private fun loadEntries() {
         entries.clear()
 
         try {
-            val data = JSONArray(prefs.getString("entries", "[]"))
-
-            for (i in 0 until data.length()) {
-                val item = data.getJSONObject(i)
-
-                entries.add(
-                    DiaryEntry(
-                        item.optLong("id"),
-                        item.optString("date"),
-                        item.optString("title"),
-                        item.optString("body")
-                    )
-                )
-            }
-
-            entries.sortByDescending { it.id }
-
+            val savedRaw = prefs.getString("entries", "[]") ?: "[]"
+            parseEntriesJson(savedRaw)
         } catch (_: Exception) {
             entries.clear()
+        }
+
+        if (entries.isEmpty()) {
+            try {
+                val backupFile = publicDiaryEntriesFile()
+                if (backupFile.exists() && backupFile.length() > 0L) {
+                    val fileRaw = backupFile.readText(Charsets.UTF_8)
+                    parseEntriesJson(fileRaw)
+                    persistEntries()
+                }
+            } catch (_: Exception) {
+            }
+        } else {
+            try {
+                val data = JSONArray()
+                entries.forEach { item ->
+                    data.put(
+                        JSONObject().apply {
+                            put("id", item.id)
+                            put("date", item.date)
+                            put("title", item.title)
+                            put("body", item.body)
+                            put("mood", item.mood)
+                        }
+                    )
+                }
+                publicDiaryEntriesFile().writeText(data.toString(), Charsets.UTF_8)
+            } catch (_: Exception) {
+            }
         }
     }
 
@@ -1430,13 +1643,21 @@ class MainActivity : Activity() {
                     put("date", item.date)
                     put("title", item.title)
                     put("body", item.body)
+                    put("mood", item.mood)
                 }
             )
         }
 
+        val jsonStr = data.toString()
+
         prefs.edit()
-            .putString("entries", data.toString())
+            .putString("entries", jsonStr)
             .apply()
+
+        try {
+            publicDiaryEntriesFile().writeText(jsonStr, Charsets.UTF_8)
+        } catch (_: Exception) {
+        }
     }
 
     private fun hasLocationPermission(): Boolean {
@@ -1775,6 +1996,7 @@ class MainActivity : Activity() {
                                     put("date", item.date)
                                     put("title", item.title)
                                     put("body", item.body)
+                                    put("mood", item.mood)
                                 })
                             }
                         })
@@ -1784,7 +2006,7 @@ class MainActivity : Activity() {
                     zip.write(backupJson.toString().toByteArray(Charsets.UTF_8))
                     zip.closeEntry()
 
-                    val photoFolder = java.io.File(filesDir, "diary_photos")
+                    val photoFolder = publicPhotoDir()
                     if (photoFolder.exists()) {
                         photoFolder.listFiles()?.forEach { file ->
                             if (file.isFile) {
@@ -1804,9 +2026,7 @@ class MainActivity : Activity() {
 
     private fun restoreDiaryBackup(uri: Uri) {
         try {
-            val photoFolder = java.io.File(filesDir, "diary_photos").apply {
-                if (!exists()) mkdirs()
-            }
+            val photoFolder = publicPhotoDir()
             var restoredJson: String? = null
 
             contentResolver.openInputStream(uri)?.use { input ->
@@ -1818,7 +2038,7 @@ class MainActivity : Activity() {
                                 restoredJson = zip.bufferedReader(Charsets.UTF_8).readText()
                             } else if (entry.name.startsWith("photos/")) {
                                 val fileName = entry.name.removePrefix("photos/")
-                                val dest = java.io.File(photoFolder, fileName)
+                                val dest = File(photoFolder, fileName)
                                 dest.outputStream().use { out -> zip.copyTo(out) }
                             }
                         }
@@ -1840,7 +2060,8 @@ class MainActivity : Activity() {
                         obj.optLong("id"),
                         obj.optString("date"),
                         obj.optString("title"),
-                        obj.optString("body")
+                        obj.optString("body"),
+                        obj.optString("mood", "차분함")
                     )
                 )
             }
@@ -1852,7 +2073,7 @@ class MainActivity : Activity() {
             for (i in 0 until photoArray.length()) {
                 photoUris.add(photoArray.getString(i))
             }
-            savePhotos()
+            loadPhotos()
 
             showScreen()
             Toast.makeText(this, "데이터를 복원했습니다.", Toast.LENGTH_SHORT).show()
@@ -1867,9 +2088,12 @@ class MainActivity : Activity() {
             return
         }
 
-        val labels = entries.map { "${it.date} · ${it.title.ifBlank { "제목 없는 일기" }}" }.toTypedArray()
+        val labels = entries.map {
+            "${formatDateWithWeekday(it.date)} [${it.mood}] · ${it.title.ifBlank { "제목 없는 일기" }}"
+        }.toTypedArray()
+
         AlertDialog.Builder(this)
-            .setTitle("전체 기록 보기")
+            .setTitle("전체 기록 보기 (${entries.size}개)")
             .setItems(labels) { _, which ->
                 val targetEntry = entries[which]
                 currentMode = 0
@@ -1880,4 +2104,3 @@ class MainActivity : Activity() {
             .show()
     }
 }
-
