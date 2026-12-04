@@ -1684,3 +1684,199 @@ class MainActivity : Activity() {
                     ::diaryWeatherText.isInitialized
                 ) {
                     diaryWeatherText.text = result
+                }
+            }
+        }.start()
+    }
+
+    private fun dp(value: Int): Int {
+        return (value * resources.displayMetrics.density).toInt()
+    }
+
+    private fun rounded(color: Int, radiusDp: Int): GradientDrawable {
+        return GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = dp(radiusDp).toFloat()
+        }
+    }
+
+    private fun metallicOlive(radiusDp: Int): GradientDrawable {
+        return GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(
+                Color.rgb(126, 122, 88),
+                accent
+            )
+        ).apply {
+            cornerRadius = dp(radiusDp).toFloat()
+        }
+    }
+
+    private fun softSilver(radiusDp: Int): GradientDrawable {
+        return GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(
+                Color.rgb(248, 246, 240),
+                Color.rgb(232, 228, 218)
+            )
+        ).apply {
+            cornerRadius = dp(radiusDp).toFloat()
+        }
+    }
+
+    private fun today(): String {
+        return SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
+    }
+
+    private fun diaryStreakMessage(): String {
+        return if (entries.isEmpty()) {
+            "오늘 첫 일기를 남겨보세요."
+        } else {
+            "총 ${entries.size}개의 기록이 쌓였어요."
+        }
+    }
+
+    private fun showBackupRestoreDialog() {
+        AlertDialog.Builder(this)
+            .setTitle("데이터 백업 · 복원")
+            .setItems(arrayOf("백업 파일 내보내기 (ZIP)", "백업 파일 가져오기 (ZIP)")) { _, which ->
+                when (which) {
+                    0 -> {
+                        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = "application/zip"
+                            putExtra(Intent.EXTRA_TITLE, "dayflow_diary_backup_${today()}.zip")
+                        }
+                        @Suppress("DEPRECATION")
+                        startActivityForResult(intent, BACKUP_CREATE_REQUEST)
+                    }
+                    1 -> {
+                        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = "application/zip"
+                        }
+                        @Suppress("DEPRECATION")
+                        startActivityForResult(intent, BACKUP_RESTORE_REQUEST)
+                    }
+                }
+            }
+            .show()
+    }
+
+    private fun createDiaryBackup(uri: Uri) {
+        try {
+            contentResolver.openOutputStream(uri)?.use { out ->
+                ZipOutputStream(out).use { zip ->
+                    val backupJson = JSONObject().apply {
+                        put("entries", JSONArray().apply {
+                            entries.forEach { item ->
+                                put(JSONObject().apply {
+                                    put("id", item.id)
+                                    put("date", item.date)
+                                    put("title", item.title)
+                                    put("body", item.body)
+                                })
+                            }
+                        })
+                        put("photos", JSONArray(photoUris))
+                    }
+                    zip.putNextEntry(ZipEntry("backup.json"))
+                    zip.write(backupJson.toString().toByteArray(Charsets.UTF_8))
+                    zip.closeEntry()
+
+                    val photoFolder = java.io.File(filesDir, "diary_photos")
+                    if (photoFolder.exists()) {
+                        photoFolder.listFiles()?.forEach { file ->
+                            if (file.isFile) {
+                                zip.putNextEntry(ZipEntry("photos/${file.name}"))
+                                file.inputStream().use { it.copyTo(zip) }
+                                zip.closeEntry()
+                            }
+                        }
+                    }
+                }
+            }
+            Toast.makeText(this, "백업 파일이 저장되었습니다.", Toast.LENGTH_SHORT).show()
+        } catch (_: Exception) {
+            Toast.makeText(this, "백업에 실패했습니다.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun restoreDiaryBackup(uri: Uri) {
+        try {
+            val photoFolder = java.io.File(filesDir, "diary_photos").apply {
+                if (!exists()) mkdirs()
+            }
+            var restoredJson: String? = null
+
+            contentResolver.openInputStream(uri)?.use { input ->
+                ZipInputStream(input).use { zip ->
+                    var entry = zip.nextEntry
+                    while (entry != null) {
+                        if (!entry.isDirectory) {
+                            if (entry.name == "backup.json") {
+                                restoredJson = zip.bufferedReader(Charsets.UTF_8).readText()
+                            } else if (entry.name.startsWith("photos/")) {
+                                val fileName = entry.name.removePrefix("photos/")
+                                val dest = java.io.File(photoFolder, fileName)
+                                dest.outputStream().use { out -> zip.copyTo(out) }
+                            }
+                        }
+                        zip.closeEntry()
+                        entry = zip.nextEntry
+                    }
+                }
+            }
+
+            val jsonStr = restoredJson ?: return
+            val rootJson = JSONObject(jsonStr)
+
+            entries.clear()
+            val entryArray = rootJson.optJSONArray("entries") ?: JSONArray()
+            for (i in 0 until entryArray.length()) {
+                val obj = entryArray.getJSONObject(i)
+                entries.add(
+                    DiaryEntry(
+                        obj.optLong("id"),
+                        obj.optString("date"),
+                        obj.optString("title"),
+                        obj.optString("body")
+                    )
+                )
+            }
+            entries.sortByDescending { it.id }
+            persistEntries()
+
+            photoUris.clear()
+            val photoArray = rootJson.optJSONArray("photos") ?: JSONArray()
+            for (i in 0 until photoArray.length()) {
+                photoUris.add(photoArray.getString(i))
+            }
+            savePhotos()
+
+            showScreen()
+            Toast.makeText(this, "데이터를 복원했습니다.", Toast.LENGTH_SHORT).show()
+        } catch (_: Exception) {
+            Toast.makeText(this, "복원에 실패했습니다.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun showHistory() {
+        if (entries.isEmpty()) {
+            Toast.makeText(this, "저장된 일기 기록이 없습니다.", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val labels = entries.map { "${it.date} · ${it.title.ifBlank { "제목 없는 일기" }}" }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("전체 기록 보기")
+            .setItems(labels) { _, which ->
+                val targetEntry = entries[which]
+                currentMode = 0
+                showScreen()
+                buildDiary(content, targetEntry)
+            }
+            .setNegativeButton("닫기", null)
+            .show()
+    }
+}
