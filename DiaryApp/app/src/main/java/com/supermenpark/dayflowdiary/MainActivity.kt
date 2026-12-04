@@ -3,6 +3,7 @@ package com.supermenpark.dayflowdiary
 import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.DatePickerDialog
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
@@ -29,6 +30,7 @@ import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.zip.ZipEntry
@@ -464,7 +466,7 @@ class MainActivity : Activity() {
     private fun addDrawerItem(icon: String, name: String, mode: Int) {
         drawerPanel.addView(
             TextView(this).apply {
-                text = "$icon    $name"
+                text = "$icon$name"
                 textSize = 16f
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(15), 0, dp(8), 0)
@@ -528,6 +530,44 @@ class MainActivity : Activity() {
             .start()
     }
 
+    private fun openDatePickerForDiary() {
+        val cal = Calendar.getInstance()
+        val parts = dateText.text.toString().split("-")
+        if (parts.size == 3) {
+            parts[0].toIntOrNull()?.let { cal.set(Calendar.YEAR, it) }
+            parts[1].toIntOrNull()?.let { cal.set(Calendar.MONTH, (it - 1).coerceIn(0, 11)) }
+            parts[2].toIntOrNull()?.let { cal.set(Calendar.DAY_OF_MONTH, it.coerceIn(1, 31)) }
+        }
+
+        DatePickerDialog(
+            this,
+            { _, year, month, dayOfMonth ->
+                val mm = String.format(Locale.getDefault(), "%02d", month + 1)
+                val dd = String.format(Locale.getDefault(), "%02d", dayOfMonth)
+                dateText.text = "$year-$mm-$dd"
+            },
+            cal.get(Calendar.YEAR),
+            cal.get(Calendar.MONTH),
+            cal.get(Calendar.DAY_OF_MONTH)
+        ).show()
+    }
+
+    private fun confirmDeleteDiary(entryId: Long) {
+        AlertDialog.Builder(this)
+            .setTitle("일기 삭제")
+            .setMessage("이 일기를 삭제할까요?")
+            .setNegativeButton("취소", null)
+            .setPositiveButton("삭제") { _, _ ->
+                entries.removeAll { it.id == entryId }
+                persistEntries()
+                selectedId = null
+                currentMode = 0
+                Toast.makeText(this, "일기가 삭제되었습니다.", Toast.LENGTH_SHORT).show()
+                showScreen()
+            }
+            .show()
+    }
+
     private fun buildDiary(target: LinearLayout, entry: DiaryEntry? = null) {
         target.removeAllViews()
         selectedId = entry?.id
@@ -572,8 +612,9 @@ class MainActivity : Activity() {
         dateText = TextView(this).apply {
             text = entry?.date ?: today()
             textSize = 14f
-            setTextColor(Color.GRAY)
+            setTextColor(accent)
             setPadding(0, dp(15), 0, dp(20))
+            setOnClickListener { openDatePickerForDiary() }
         }
 
         sheet.addView(dateText)
@@ -607,6 +648,7 @@ class MainActivity : Activity() {
             },
             LinearLayout.LayoutParams(-1, dp(1))
         )
+
         bodyInput = EditText(this).apply {
             hint = "오늘 있었던 일들을 자유롭게 적어보세요.\n\n기억하고 싶은 순간도 좋고,\n마음속에 담아둔 이야기도 좋습니다.\n\n이곳은 나만의 작은 기록 공간입니다."
             setText(entry?.body ?: "")
@@ -634,6 +676,19 @@ class MainActivity : Activity() {
             },
             LinearLayout.LayoutParams(-1, dp(52))
         )
+
+        if (entry != null) {
+            sheet.addView(
+                TextView(this).apply {
+                    text = "이 일기 삭제"
+                    textSize = 14f
+                    gravity = Gravity.CENTER
+                    setTextColor(Color.rgb(168, 62, 56))
+                    setPadding(dp(10), dp(16), dp(10), dp(4))
+                    setOnClickListener { confirmDeleteDiary(entry.id) }
+                }
+            )
+        }
 
         target.addView(
             TextView(this).apply {
@@ -853,7 +908,6 @@ class MainActivity : Activity() {
             }
         )
 
-        // 동영상 전용 화면으로 이동
         target.addView(
             TextView(this).apply {
                 text = "▶  나의 동영상첩 열기"
@@ -908,6 +962,8 @@ class MainActivity : Activity() {
             return
         }
 
+        val allSelected = photoUris.isNotEmpty() && selectedPhotoUris.size == photoUris.size
+
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -925,6 +981,32 @@ class MainActivity : Activity() {
             },
             LinearLayout.LayoutParams(0, -2, 1f)
         )
+
+        if (selectedPhotoUris.isNotEmpty()) {
+            bar.addView(
+                TextView(this).apply {
+                    text = if (allSelected) "선택 해제" else "전체 선택"
+                    textSize = 12f
+                    gravity = Gravity.CENTER
+                    setTextColor(ink)
+                    setPadding(dp(11), dp(9), dp(11), dp(9))
+                    background = softSilver(9)
+                    elevation = dp(2).toFloat()
+                    setOnClickListener {
+                        if (allSelected) {
+                            selectedPhotoUris.clear()
+                        } else {
+                            selectedPhotoUris.clear()
+                            selectedPhotoUris.addAll(photoUris)
+                        }
+                        showScreen()
+                    }
+                },
+                LinearLayout.LayoutParams(-2, -2).apply {
+                    setMargins(0, 0, dp(6), 0)
+                }
+            )
+        }
 
         bar.addView(
             TextView(this).apply {
@@ -969,922 +1051,3 @@ class MainActivity : Activity() {
                         .show()
                 }
             }
-        )
-
-        target.addView(bar)
-
-        val grid = android.widget.GridLayout(this).apply {
-            columnCount = 3
-            alignmentMode = android.widget.GridLayout.ALIGN_BOUNDS
-            useDefaultMargins = false
-        }
-
-        photoUris.forEach { value ->
-            val image = ImageView(this).apply {
-                scaleType = ImageView.ScaleType.FIT_CENTER
-                adjustViewBounds = true
-                background = rounded(Color.rgb(230, 226, 215), 7)
-
-                try {
-                    setImageBitmap(loadCorrectedPhoto(value, 700))
-                } catch (_: Exception) {
-                    setBackgroundColor(Color.LTGRAY)
-                }
-
-                setOnClickListener {
-                    if (selectedPhotoUris.isNotEmpty()) {
-                        togglePhotoSelection(value)
-                    } else {
-                        showPhoto(value)
-                    }
-                }
-
-                setOnLongClickListener {
-                    togglePhotoSelection(value)
-                    true
-                }
-
-                if (selectedPhotoUris.contains(value)) {
-                    foreground = ColorDrawable(0x66000000)
-                }
-            }
-
-            grid.addView(
-                image,
-                android.widget.GridLayout.LayoutParams().apply {
-                    width = 0
-                    height = dp(112)
-                    columnSpec = android.widget.GridLayout.spec(
-                        android.widget.GridLayout.UNDEFINED,
-                        1f
-                    )
-                    setMargins(dp(3), dp(3), dp(3), dp(3))
-                }
-            )
-        }
-
-        target.addView(grid)
-    }
-
-    private fun openPhotoPicker() {
-        try {
-            startActivityForResult(
-                Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                    addCategory(Intent.CATEGORY_OPENABLE)
-                    type = "image/*"
-                    putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
-                    addFlags(
-                        Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                            Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
-                    )
-                },
-                PHOTO_PICK_REQUEST
-            )
-        } catch (_: Exception) {
-            Toast.makeText(
-                this,
-                "사진 선택 기능을 열 수 없습니다.",
-                Toast.LENGTH_SHORT
-            ).show()
-        }
-    }
-
-    @Deprecated("Deprecated in Android")
-    override fun onActivityResult(
-        requestCode: Int,
-        resultCode: Int,
-        data: Intent?
-    ) {
-        super.onActivityResult(requestCode, resultCode, data)
-
-        if (resultCode != RESULT_OK || data == null) return
-
-        when (requestCode) {
-            BACKUP_CREATE_REQUEST -> {
-                data.data?.let { createDiaryBackup(it) }
-                return
-            }
-
-            BACKUP_RESTORE_REQUEST -> {
-                data.data?.let { restoreDiaryBackup(it) }
-                return
-            }
-
-            PHOTO_PICK_REQUEST -> Unit
-            else -> return
-        }
-
-        val picked = mutableListOf<Uri>()
-
-        data.clipData?.let { clip ->
-            for (i in 0 until clip.itemCount) {
-                picked.add(clip.getItemAt(i).uri)
-            }
-        }
-
-        if (picked.isEmpty()) {
-            data.data?.let { picked.add(it) }
-        }
-
-        var added = 0
-
-        picked.forEach { photoUri ->
-            try {
-                val folder = java.io.File(filesDir, "diary_photos")
-                if (!folder.exists()) folder.mkdirs()
-
-                val extension = when (
-                    contentResolver.getType(photoUri)?.lowercase(Locale.ROOT)
-                ) {
-                    "image/png" -> ".png"
-                    "image/webp" -> ".webp"
-                    "image/gif" -> ".gif"
-                    else -> ".jpg"
-                }
-
-                val destination = java.io.File(
-                    folder,
-                    "photo_${System.currentTimeMillis()}_${Random.nextInt(100000)}$extension"
-                )
-
-                val copied = contentResolver.openInputStream(photoUri)?.use { input ->
-                    destination.outputStream().use { output ->
-                        input.copyTo(output)
-                    }
-                    true
-                } ?: false
-
-                if (copied && destination.exists() && destination.length() > 0L) {
-                    val saved = Uri.fromFile(destination).toString()
-                    if (!photoUris.contains(saved)) {
-                        photoUris.add(0, saved)
-                        added++
-                    }
-                }
-            } catch (_: Exception) {
-            }
-        }
-
-        selectedPhotoUris.clear()
-        savePhotos()
-        showScreen()
-
-        Toast.makeText(
-            this,
-            "${added}장의 사진을 앱에 보관했습니다.",
-            Toast.LENGTH_SHORT
-        ).show()
-    }
-
-    private fun togglePhotoSelection(value: String) {
-        if (selectedPhotoUris.contains(value)) {
-            selectedPhotoUris.remove(value)
-        } else {
-            selectedPhotoUris.add(value)
-        }
-        showScreen()
-    }
-
-    private fun deleteStoredPhoto(value: String) {
-        try {
-            val uri = Uri.parse(value)
-            if (uri.scheme == "file") {
-                uri.path?.let { path ->
-                    val file = java.io.File(path)
-                    if (file.exists()) file.delete()
-                }
-            }
-        } catch (_: Exception) {
-        }
-    }
-
-    // 사진의 EXIF 방향 정보를 읽어 원래 방향으로 표시
-    private fun loadCorrectedPhoto(
-        value: String,
-        maxSide: Int
-    ): android.graphics.Bitmap? {
-
-        val path = Uri.parse(value).path ?: return null
-
-        val bounds = BitmapFactory.Options().apply {
-            inJustDecodeBounds = true
-        }
-
-        BitmapFactory.decodeFile(path, bounds)
-
-        var sample = 1
-
-        while (
-            bounds.outWidth / sample > maxSide * 2 ||
-            bounds.outHeight / sample > maxSide * 2
-        ) {
-            sample *= 2
-        }
-
-        val bitmap = BitmapFactory.decodeFile(
-            path,
-            BitmapFactory.Options().apply {
-                inSampleSize = sample.coerceAtLeast(1)
-            }
-        ) ?: return null
-
-        val orientation = try {
-            ExifInterface(path).getAttributeInt(
-                ExifInterface.TAG_ORIENTATION,
-                ExifInterface.ORIENTATION_NORMAL
-            )
-        } catch (_: Exception) {
-            ExifInterface.ORIENTATION_NORMAL
-        }
-
-        val degrees = when (orientation) {
-            ExifInterface.ORIENTATION_ROTATE_90,
-            ExifInterface.ORIENTATION_TRANSPOSE -> 90f
-
-            ExifInterface.ORIENTATION_ROTATE_180,
-            ExifInterface.ORIENTATION_FLIP_VERTICAL -> 180f
-
-            ExifInterface.ORIENTATION_ROTATE_270,
-            ExifInterface.ORIENTATION_TRANSVERSE -> 270f
-
-            else -> 0f
-        }
-
-        if (degrees == 0f) return bitmap
-
-        val matrix = Matrix().apply {
-            postRotate(degrees)
-        }
-
-        return android.graphics.Bitmap.createBitmap(
-            bitmap,
-            0,
-            0,
-            bitmap.width,
-            bitmap.height,
-            matrix,
-            true
-        ).also {
-            if (it !== bitmap) bitmap.recycle()
-        }
-    }
-
-    private fun showPhoto(value: String) {
-        val image = ImageView(this).apply {
-            setImageBitmap(loadCorrectedPhoto(value, 1800))
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            adjustViewBounds = true
-            setBackgroundColor(Color.BLACK)
-        }
-
-        AlertDialog.Builder(this)
-            .setTitle("사진")
-            .setView(image)
-            .setPositiveButton("닫기", null)
-            .setNegativeButton("사진 삭제") { _, _ ->
-                deleteStoredPhoto(value)
-                photoUris.remove(value)
-                selectedPhotoUris.remove(value)
-                savePhotos()
-                showScreen()
-
-                Toast.makeText(
-                    this@MainActivity,
-                    "사진을 사진첩에서 삭제했습니다.",
-                    Toast.LENGTH_SHORT
-                ).show()
-            }
-            .show()
-    }
-
-    private fun loadPhotos() {
-        photoUris.clear()
-        try {
-            val data = JSONArray(prefs.getString("photos", "[]"))
-            for (i in 0 until data.length()) {
-                photoUris.add(data.getString(i))
-            }
-        } catch (_: Exception) {
-            photoUris.clear()
-        }
-    }
-
-    private fun savePhotos() {
-        val array = JSONArray()
-        photoUris.forEach { array.put(it) }
-
-        prefs.edit()
-            .putString("photos", array.toString())
-            .apply()
-    }
-
-    private fun loadEntries() {
-        entries.clear()
-
-        try {
-            val data = JSONArray(prefs.getString("entries", "[]"))
-
-            for (i in 0 until data.length()) {
-                val item = data.getJSONObject(i)
-
-                entries.add(
-                    DiaryEntry(
-                        item.optLong("id"),
-                        item.optString("date"),
-                        item.optString("title"),
-                        item.optString("body")
-                    )
-                )
-            }
-
-            entries.sortByDescending { it.id }
-
-        } catch (_: Exception) {
-            entries.clear()
-        }
-    }
-
-    private fun persistEntries() {
-        val data = JSONArray()
-
-        entries.forEach { item ->
-            data.put(
-                JSONObject().apply {
-                    put("id", item.id)
-                    put("date", item.date)
-                    put("title", item.title)
-                    put("body", item.body)
-                }
-            )
-        }
-
-        prefs.edit()
-            .putString("entries", data.toString())
-            .apply()
-    }
-
-    // ---------------------------------------------------------
-    // 지역 및 날씨 자동 확인
-    // ---------------------------------------------------------
-
-    private fun hasLocationPermission(): Boolean {
-        val coarse = checkSelfPermission(
-            Manifest.permission.ACCESS_COARSE_LOCATION
-        ) == PackageManager.PERMISSION_GRANTED
-
-        val fine = checkSelfPermission(
-            Manifest.permission.ACCESS_FINE_LOCATION
-        ) == PackageManager.PERMISSION_GRANTED
-
-        return coarse || fine
-    }
-
-    private fun refreshLocationWeather() {
-        if (!::diaryWeatherText.isInitialized) return
-
-        if (!hasLocationPermission()) {
-            diaryWeatherText.text = "📍 위치 권한을 허용해 주세요"
-
-            requestPermissions(
-                arrayOf(
-                    Manifest.permission.ACCESS_COARSE_LOCATION,
-                    Manifest.permission.ACCESS_FINE_LOCATION
-                ),
-                LOCATION_PERMISSION_REQUEST
-            )
-            return
-        }
-
-        diaryWeatherText.text = "📍 지역 확인 중 · 날씨 확인 중"
-
-        Thread {
-            try {
-                val manager =
-                    getSystemService(LOCATION_SERVICE) as LocationManager
-
-                val providers = manager.getProviders(true)
-                var bestLocation: Location? = null
-
-                for (provider in providers) {
-                    try {
-                        val candidate = manager.getLastKnownLocation(provider)
-
-                        if (candidate != null &&
-                            (bestLocation == null ||
-                                candidate.time > bestLocation.time)
-                        ) {
-                            bestLocation = candidate
-                        }
-                    } catch (_: SecurityException) {
-                    }
-                }
-
-                val previous = bestLocation
-
-                if (previous != null) {
-                    loadWeatherAndAddress(previous)
-                }
-
-                requestFreshLocation(manager)
-
-                runOnUiThread {
-                    if (!isFinishing && !isDestroyed &&
-                        ::diaryWeatherText.isInitialized &&
-                        previous == null
-                    ) {
-                        diaryWeatherText.text = "📍 현재 위치 확인 중..."
-                    }
-                }
-
-            } catch (_: Exception) {
-                runOnUiThread {
-                    if (!isFinishing && !isDestroyed &&
-                        ::diaryWeatherText.isInitialized
-                    ) {
-                        diaryWeatherText.text =
-                            "📍 위치를 확인할 수 없습니다."
-                    }
-                }
-            }
-        }.start()
-    }
-
-    private fun requestFreshLocation(manager: LocationManager) {
-        try {
-            if (!hasLocationPermission()) return
-
-            removeWeatherLocationUpdates()
-
-            val providers = manager.getProviders(true)
-
-            val provider = when {
-                providers.contains(LocationManager.NETWORK_PROVIDER) ->
-                    LocationManager.NETWORK_PROVIDER
-
-                providers.contains(LocationManager.GPS_PROVIDER) ->
-                    LocationManager.GPS_PROVIDER
-
-                else -> null
-            } ?: return
-
-            val listener = object : LocationListener {
-
-                override fun onLocationChanged(location: Location) {
-                    try {
-                        manager.removeUpdates(this)
-                    } catch (_: Exception) {
-                    }
-
-                    weatherLocationListener = null
-                    loadWeatherAndAddress(location)
-                }
-
-                @Deprecated("Deprecated")
-                override fun onStatusChanged(
-                    provider: String?,
-                    status: Int,
-                    extras: Bundle?
-                ) {
-                }
-
-                override fun onProviderEnabled(provider: String) {
-                }
-
-                override fun onProviderDisabled(provider: String) {
-                }
-            }
-
-            weatherLocationListener = listener
-
-            manager.requestLocationUpdates(
-                provider,
-                1000L,
-                0f,
-                listener,
-                Looper.getMainLooper()
-            )
-
-        } catch (_: SecurityException) {
-        } catch (_: Exception) {
-        }
-    }
-
-    private fun removeWeatherLocationUpdates() {
-        try {
-            val listener = weatherLocationListener ?: return
-            val manager =
-                getSystemService(LOCATION_SERVICE) as LocationManager
-
-            manager.removeUpdates(listener)
-            weatherLocationListener = null
-
-        } catch (_: Exception) {
-            weatherLocationListener = null
-        }
-    }
-
-    private fun loadWeatherAndAddress(location: Location) {
-        Thread {
-            var area = "현재 위치"
-            var weather = "날씨 확인 실패"
-
-            try {
-                if (Geocoder.isPresent()) {
-                    val geocoder = Geocoder(this, Locale.KOREAN)
-
-                    @Suppress("DEPRECATION")
-                    val addresses = geocoder.getFromLocation(
-                        location.latitude,
-                        location.longitude,
-                        1
-                    )
-
-                    if (!addresses.isNullOrEmpty()) {
-                        val address = addresses[0]
-
-                        area = address.subLocality
-                            ?: address.locality
-                            ?: address.subAdminArea
-                            ?: address.adminArea
-                            ?: "현재 위치"
-                    }
-                }
-            } catch (_: Exception) {
-            }
-
-            var connection: HttpURLConnection? = null
-
-            try {
-                val url = URL(
-                    "https://api.open-meteo.com/v1/forecast" +
-                        "?latitude=${location.latitude}" +
-                        "&longitude=${location.longitude}" +
-                        "&current=temperature_2m,weather_code" +
-                        "&timezone=auto"
-                )
-
-                connection = url.openConnection() as HttpURLConnection
-                connection.connectTimeout = 10000
-                connection.readTimeout = 10000
-                connection.requestMethod = "GET"
-                connection.connect()
-
-                val response = connection.inputStream
-                    .bufferedReader()
-                    .use { it.readText() }
-
-                val json = JSONObject(response)
-                val current = json.getJSONObject("current")
-
-                val temperature = current.getDouble("temperature_2m")
-                val code = current.getInt("weather_code")
-
-                val description = when (code) {
-                    0 -> "맑음"
-                    1 -> "대체로 맑음"
-                    2 -> "구름 조금"
-                    3 -> "흐림"
-                    45, 48 -> "안개"
-                    51, 53, 55 -> "이슬비"
-                    56, 57 -> "어는 이슬비"
-                    61, 63, 65 -> "비"
-                    66, 67 -> "어는 비"
-                    71, 73, 75 -> "눈"
-                    77 -> "싸락눈"
-                    80, 81, 82 -> "소나기"
-                    85, 86 -> "눈 소나기"
-                    95, 96, 99 -> "뇌우"
-                    else -> "날씨 정보"
-                }
-
-                weather = "$description ${temperature.toInt()}°C"
-
-            } catch (_: Exception) {
-                weather = "날씨 확인 실패"
-            } finally {
-                connection?.disconnect()
-            }
-
-            val result = "📍 $area · $weather"
-
-            runOnUiThread {
-                if (!isFinishing && !isDestroyed &&
-                    ::diaryWeatherText.isInitialized
-                ) {
-                    diaryWeatherText.text = result
-                }
-            }
-
-        }.start()
-    }
-
-    override fun onRequestPermissionsResult(
-        requestCode: Int,
-        permissions: Array<out String>,
-        grantResults: IntArray
-    ) {
-        super.onRequestPermissionsResult(
-            requestCode,
-            permissions,
-            grantResults
-        )
-
-        if (requestCode == LOCATION_PERMISSION_REQUEST) {
-            if (grantResults.any {
-                    it == PackageManager.PERMISSION_GRANTED
-                }
-            ) {
-                refreshLocationWeather()
-            } else {
-                if (::diaryWeatherText.isInitialized) {
-                    diaryWeatherText.text = "📍 위치 권한이 필요합니다"
-                }
-
-                Toast.makeText(
-                    this,
-                    "지역과 날씨를 표시하려면 위치 권한을 허용해 주세요.",
-                    Toast.LENGTH_LONG
-                ).show()
-            }
-        }
-    }
-
-    // ---------------------------------------------------------
-    // 날짜 및 화면 디자인
-    // ---------------------------------------------------------
-
-    private fun today(): String =
-        SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
-
-    private fun dp(value: Int): Int =
-        (value * resources.displayMetrics.density).toInt()
-
-    private fun rounded(color: Int, radius: Int): GradientDrawable =
-        GradientDrawable().apply {
-            setColor(color)
-            cornerRadius = dp(radius).toFloat()
-        }
-
-    private fun metallicOlive(radius: Int): GradientDrawable =
-        GradientDrawable(
-            GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf(
-                Color.rgb(205, 195, 157),
-                Color.rgb(139, 134, 96),
-                Color.rgb(78, 76, 56)
-            )
-        ).apply {
-            cornerRadius = dp(radius).toFloat()
-            setStroke(dp(1), Color.rgb(232, 220, 184))
-            setDither(true)
-        }
-
-    private fun softSilver(radius: Int): GradientDrawable =
-        GradientDrawable(
-            GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf(
-                Color.rgb(255, 254, 248),
-                Color.rgb(239, 235, 222),
-                Color.rgb(220, 214, 197)
-            )
-        ).apply {
-            cornerRadius = dp(radius).toFloat()
-            setStroke(dp(1), Color.rgb(255, 255, 250))
-            setDither(true)
-        }
-
-    private fun diaryStreakMessage(): String =
-        if (entries.isEmpty()) {
-            "오늘의 기록을 시작해 보세요."
-        } else {
-            "오늘도 소중한 하루를 기록해 보세요."
-        }
-
-    private fun showHistory() {
-        currentMode = 0
-        showScreen()
-        content.removeAllViews()
-
-        content.addView(
-            TextView(this).apply {
-                text = "기록 보기"
-                textSize = 23f
-                setTextColor(ink)
-            }
-        )
-
-        entries.forEach { item ->
-            content.addView(
-                TextView(this).apply {
-                    text = "${item.date}\n${item.title}\n${item.body.take(100)}"
-                    textSize = 15f
-                    setTextColor(ink)
-                    setPadding(dp(16), dp(14), dp(16), dp(14))
-                    background = rounded(paper, 10)
-                    elevation = dp(2).toFloat()
-
-                    setOnClickListener {
-                        buildDiary(content, item)
-                    }
-                },
-                LinearLayout.LayoutParams(-1, -2).apply {
-                    setMargins(0, 0, 0, dp(10))
-                }
-            )
-        }
-    }
-
-    // ---------------------------------------------------------
-    // 백업 및 복원
-    // ---------------------------------------------------------
-
-    private fun showBackupRestoreDialog() {
-        AlertDialog.Builder(this)
-            .setTitle("데이터 백업 · 복원")
-            .setMessage("일기와 사진을 백업하거나 복원합니다.")
-            .setPositiveButton("백업하기") { _, _ ->
-                startActivityForResult(
-                    Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
-                        addCategory(Intent.CATEGORY_OPENABLE)
-                        type = "application/zip"
-                        putExtra(
-                            Intent.EXTRA_TITLE,
-                            "DAYFLOW_Diary_Backup.zip"
-                        )
-                    },
-                    BACKUP_CREATE_REQUEST
-                )
-            }
-            .setNegativeButton("복원하기") { _, _ ->
-                startActivityForResult(
-                    Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                        addCategory(Intent.CATEGORY_OPENABLE)
-                        type = "application/zip"
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    },
-                    BACKUP_RESTORE_REQUEST
-                )
-            }
-            .setNeutralButton("취소", null)
-            .show()
-    }
-
-    private fun createDiaryBackup(uri: Uri) {
-        try {
-            contentResolver.openOutputStream(uri)?.use { output ->
-                ZipOutputStream(output).use { zip ->
-
-                    val data = JSONArray()
-
-                    entries.forEach { item ->
-                        data.put(
-                            JSONObject().apply {
-                                put("id", item.id)
-                                put("date", item.date)
-                                put("title", item.title)
-                                put("body", item.body)
-                            }
-                        )
-                    }
-
-                    zip.putNextEntry(ZipEntry("entries.json"))
-                    zip.write(data.toString().toByteArray(Charsets.UTF_8))
-                    zip.closeEntry()
-
-                    val folder = java.io.File(filesDir, "diary_photos")
-
-                    folder.listFiles()
-                        ?.filter { it.isFile }
-                        ?.forEach { file ->
-                            zip.putNextEntry(
-                                ZipEntry("photos/${file.name}")
-                            )
-
-                            file.inputStream().use {
-                                it.copyTo(zip)
-                            }
-
-                            zip.closeEntry()
-                        }
-                }
-            } ?: throw Exception("백업 파일을 열 수 없습니다.")
-
-            Toast.makeText(
-                this,
-                "백업 완료",
-                Toast.LENGTH_LONG
-            ).show()
-
-        } catch (e: Exception) {
-            Toast.makeText(
-                this,
-                "백업 실패: ${e.message}",
-                Toast.LENGTH_LONG
-            ).show()
-        }
-    }
-
-    private fun restoreDiaryBackup(uri: Uri) {
-        try {
-            val folder = java.io.File(filesDir, "diary_photos")
-
-            if (!folder.exists()) {
-                folder.mkdirs()
-            }
-
-            val importedEntries = mutableListOf<DiaryEntry>()
-            val importedPhotos = mutableListOf<String>()
-
-            contentResolver.openInputStream(uri)?.use { input ->
-                ZipInputStream(input).use { zip ->
-
-                    var item = zip.nextEntry
-
-                    while (item != null) {
-                        when {
-                            item.name == "entries.json" -> {
-                                val bytes = ByteArrayOutputStream()
-                                zip.copyTo(bytes)
-
-                                val array = JSONArray(
-                                    bytes.toString("UTF-8")
-                                )
-
-                                for (i in 0 until array.length()) {
-                                    val obj = array.getJSONObject(i)
-
-                                    importedEntries.add(
-                                        DiaryEntry(
-                                            obj.optLong("id"),
-                                            obj.optString("date"),
-                                            obj.optString("title"),
-                                            obj.optString("body")
-                                        )
-                                    )
-                                }
-                            }
-
-                            item.name.startsWith("photos/") &&
-                                !item.isDirectory -> {
-
-                                val name = item.name
-                                    .substringAfterLast("/")
-                                    .replace(
-                                        Regex("[^A-Za-z0-9._-]"),
-                                        "_"
-                                    )
-
-                                val file = java.io.File(folder, name)
-
-                                file.outputStream().use {
-                                    zip.copyTo(it)
-                                }
-
-                                if (file.length() > 0L) {
-                                    importedPhotos.add(
-                                        Uri.fromFile(file).toString()
-                                    )
-                                }
-                            }
-                        }
-
-                        zip.closeEntry()
-                        item = zip.nextEntry
-                    }
-                }
-            } ?: throw Exception("백업 파일을 읽을 수 없습니다.")
-
-            // 기존 일기는 유지하고 ID가 같은 항목만 갱신합니다.
-            val merged = (entries + importedEntries)
-                .associateBy { it.id }
-                .values
-                .sortedByDescending { it.id }
-
-            entries.clear()
-            entries.addAll(merged)
-            persistEntries()
-
-            photoUris.addAll(importedPhotos)
-
-            val unique = photoUris.distinct()
-            photoUris.clear()
-            photoUris.addAll(unique)
-
-            savePhotos()
-            showScreen()
-
-            Toast.makeText(
-                this,
-                "복원 완료",
-                Toast.LENGTH_LONG
-            ).show()
-
-        } catch (e: Exception) {
-            Toast.makeText(
-                this,
-                "복원 실패: ${e.message}",
-                Toast.LENGTH_LONG
-            ).show()
-        }
-    }
-}
