@@ -1051,3 +1051,636 @@ class MainActivity : Activity() {
                         .show()
                 }
             }
+        )
+
+        target.addView(bar)
+
+        val grid = android.widget.GridLayout(this).apply {
+            columnCount = 3
+            alignmentMode = android.widget.GridLayout.ALIGN_BOUNDS
+            useDefaultMargins = false
+        }
+
+        photoUris.forEach { value ->
+            val isSelected = selectedPhotoUris.contains(value)
+
+            val frame = FrameLayout(this).apply {
+                background = GradientDrawable().apply {
+                    setColor(Color.rgb(255, 253, 246))
+                    cornerRadius = dp(10).toFloat()
+                    setStroke(dp(1), Color.rgb(216, 209, 194))
+                }
+                elevation = dp(3).toFloat()
+                setPadding(dp(5), dp(5), dp(5), dp(5))
+            }
+
+            val image = ImageView(this).apply {
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                background = GradientDrawable().apply {
+                    setColor(Color.rgb(244, 240, 229))
+                    cornerRadius = dp(6).toFloat()
+                }
+                clipToOutline = true
+
+                try {
+                    setImageBitmap(loadCorrectedPhoto(value, 900))
+                } catch (_: Exception) {
+                    setBackgroundColor(Color.LTGRAY)
+                }
+
+                setOnClickListener {
+                    if (selectedPhotoUris.isNotEmpty()) {
+                        togglePhotoSelection(value)
+                    } else {
+                        showPhoto(value)
+                    }
+                }
+
+                setOnLongClickListener {
+                    togglePhotoSelection(value)
+                    true
+                }
+            }
+
+            frame.addView(
+                image,
+                FrameLayout.LayoutParams(-1, -1)
+            )
+
+            if (isSelected) {
+                frame.foreground = ColorDrawable(0x55000000)
+                frame.addView(
+                    TextView(this).apply {
+                        text = "✓"
+                        textSize = 13f
+                        setTextColor(Color.WHITE)
+                        gravity = Gravity.CENTER
+                        background = GradientDrawable().apply {
+                            setColor(accent)
+                            shape = GradientDrawable.OVAL
+                        }
+                    },
+                    FrameLayout.LayoutParams(dp(22), dp(22), Gravity.TOP or Gravity.END).apply {
+                        setMargins(0, dp(4), dp(4), 0)
+                    }
+                )
+            }
+
+            grid.addView(
+                frame,
+                android.widget.GridLayout.LayoutParams().apply {
+                    width = 0
+                    height = dp(125)
+                    columnSpec = android.widget.GridLayout.spec(
+                        android.widget.GridLayout.UNDEFINED,
+                        1f
+                    )
+                    setMargins(dp(4), dp(4), dp(4), dp(4))
+                }
+            )
+        }
+
+        target.addView(grid)
+    }
+
+    private fun openPhotoPicker() {
+        try {
+            startActivityForResult(
+                Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "image/*"
+                    putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                    addFlags(
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                            Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+                    )
+                },
+                PHOTO_PICK_REQUEST
+            )
+        } catch (_: Exception) {
+            Toast.makeText(
+                this,
+                "사진 선택 기능을 열 수 없습니다.",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
+    @Deprecated("Deprecated in Android")
+    override fun onActivityResult(
+        requestCode: Int,
+        resultCode: Int,
+        data: Intent?
+    ) {
+        super.onActivityResult(requestCode, resultCode, data)
+
+        if (resultCode != RESULT_OK || data == null) return
+
+        when (requestCode) {
+            BACKUP_CREATE_REQUEST -> {
+                data.data?.let { createDiaryBackup(it) }
+                return
+            }
+
+            BACKUP_RESTORE_REQUEST -> {
+                data.data?.let { restoreDiaryBackup(it) }
+                return
+            }
+
+            PHOTO_PICK_REQUEST -> Unit
+            else -> return
+        }
+
+        val picked = mutableListOf<Uri>()
+
+        data.clipData?.let { clip ->
+            for (i in 0 until clip.itemCount) {
+                picked.add(clip.getItemAt(i).uri)
+            }
+        }
+
+        if (picked.isEmpty()) {
+            data.data?.let { picked.add(it) }
+        }
+
+        var added = 0
+
+        picked.forEach { photoUri ->
+            try {
+                val folder = java.io.File(filesDir, "diary_photos")
+                if (!folder.exists()) folder.mkdirs()
+
+                val extension = when (
+                    contentResolver.getType(photoUri)?.lowercase(Locale.ROOT)
+                ) {
+                    "image/png" -> ".png"
+                    "image/webp" -> ".webp"
+                    "image/gif" -> ".gif"
+                    else -> ".jpg"
+                }
+
+                val destination = java.io.File(
+                    folder,
+                    "photo_${System.currentTimeMillis()}_${Random.nextInt(100000)}$extension"
+                )
+
+                val copied = contentResolver.openInputStream(photoUri)?.use { input ->
+                    destination.outputStream().use { output ->
+                        input.copyTo(output)
+                    }
+                    true
+                } ?: false
+
+                if (copied && destination.exists() && destination.length() > 0L) {
+                    val saved = Uri.fromFile(destination).toString()
+                    if (!photoUris.contains(saved)) {
+                        photoUris.add(0, saved)
+                        added++
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
+
+        selectedPhotoUris.clear()
+        savePhotos()
+        showScreen()
+
+        Toast.makeText(
+            this,
+            "${added}장의 사진을 앱에 보관했습니다.",
+            Toast.LENGTH_SHORT
+        ).show()
+    }
+
+    private fun togglePhotoSelection(value: String) {
+        if (selectedPhotoUris.contains(value)) {
+            selectedPhotoUris.remove(value)
+        } else {
+            selectedPhotoUris.add(value)
+        }
+        showScreen()
+    }
+
+    private fun deleteStoredPhoto(value: String) {
+        try {
+            val uri = Uri.parse(value)
+            if (uri.scheme == "file") {
+                uri.path?.let { path ->
+                    val file = java.io.File(path)
+                    if (file.exists()) file.delete()
+                }
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun loadCorrectedPhoto(
+        value: String,
+        maxSide: Int
+    ): android.graphics.Bitmap? {
+
+        val path = Uri.parse(value).path ?: return null
+
+        val bounds = BitmapFactory.Options().apply {
+            inJustDecodeBounds = true
+        }
+
+        BitmapFactory.decodeFile(path, bounds)
+
+        var sample = 1
+
+        while (
+            bounds.outWidth / sample > maxSide * 2 ||
+            bounds.outHeight / sample > maxSide * 2
+        ) {
+            sample *= 2
+        }
+
+        val bitmap = BitmapFactory.decodeFile(
+            path,
+            BitmapFactory.Options().apply {
+                inSampleSize = sample.coerceAtLeast(1)
+            }
+        ) ?: return null
+
+        val orientation = try {
+            ExifInterface(path).getAttributeInt(
+                ExifInterface.TAG_ORIENTATION,
+                ExifInterface.ORIENTATION_NORMAL
+            )
+        } catch (_: Exception) {
+            ExifInterface.ORIENTATION_NORMAL
+        }
+
+        val degrees = when (orientation) {
+            ExifInterface.ORIENTATION_ROTATE_90,
+            ExifInterface.ORIENTATION_TRANSPOSE -> 90f
+
+            ExifInterface.ORIENTATION_ROTATE_180,
+            ExifInterface.ORIENTATION_FLIP_VERTICAL -> 180f
+
+            ExifInterface.ORIENTATION_ROTATE_270,
+            ExifInterface.ORIENTATION_TRANSVERSE -> 270f
+
+            else -> 0f
+        }
+
+        if (degrees == 0f) return bitmap
+
+        val matrix = Matrix().apply {
+            postRotate(degrees)
+        }
+
+        return android.graphics.Bitmap.createBitmap(
+            bitmap,
+            0,
+            0,
+            bitmap.width,
+            bitmap.height,
+            matrix,
+            true
+        ).also {
+            if (it !== bitmap) bitmap.recycle()
+        }
+    }
+
+    private fun showPhoto(value: String) {
+        val image = ImageView(this).apply {
+            setImageBitmap(loadCorrectedPhoto(value, 1800))
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            adjustViewBounds = true
+            setBackgroundColor(Color.BLACK)
+        }
+
+        AlertDialog.Builder(this)
+            .setTitle("사진")
+            .setView(image)
+            .setPositiveButton("닫기", null)
+            .setNegativeButton("사진 삭제") { _, _ ->
+                deleteStoredPhoto(value)
+                photoUris.remove(value)
+                selectedPhotoUris.remove(value)
+                savePhotos()
+                showScreen()
+
+                Toast.makeText(
+                    this@MainActivity,
+                    "사진을 사진첩에서 삭제했습니다.",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+            .show()
+    }
+
+    private fun loadPhotos() {
+        photoUris.clear()
+        try {
+            val data = JSONArray(prefs.getString("photos", "[]"))
+            for (i in 0 until data.length()) {
+                photoUris.add(data.getString(i))
+            }
+        } catch (_: Exception) {
+            photoUris.clear()
+        }
+    }
+
+    private fun savePhotos() {
+        val array = JSONArray()
+        photoUris.forEach { array.put(it) }
+
+        prefs.edit()
+            .putString("photos", array.toString())
+            .apply()
+    }
+
+    private fun loadEntries() {
+        entries.clear()
+
+        try {
+            val data = JSONArray(prefs.getString("entries", "[]"))
+
+            for (i in 0 until data.length()) {
+                val item = data.getJSONObject(i)
+
+                entries.add(
+                    DiaryEntry(
+                        item.optLong("id"),
+                        item.optString("date"),
+                        item.optString("title"),
+                        item.optString("body")
+                    )
+                )
+            }
+
+            entries.sortByDescending { it.id }
+
+        } catch (_: Exception) {
+            entries.clear()
+        }
+    }
+
+    private fun persistEntries() {
+        val data = JSONArray()
+
+        entries.forEach { item ->
+            data.put(
+                JSONObject().apply {
+                    put("id", item.id)
+                    put("date", item.date)
+                    put("title", item.title)
+                    put("body", item.body)
+                }
+            )
+        }
+
+        prefs.edit()
+            .putString("entries", data.toString())
+            .apply()
+    }
+
+    private fun hasLocationPermission(): Boolean {
+        val coarse = checkSelfPermission(
+            Manifest.permission.ACCESS_COARSE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+
+        val fine = checkSelfPermission(
+            Manifest.permission.ACCESS_FINE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+
+        return coarse || fine
+    }
+
+    private fun refreshLocationWeather() {
+        if (!::diaryWeatherText.isInitialized) return
+
+        if (!hasLocationPermission()) {
+            diaryWeatherText.text = "📍 위치 권한을 허용해 주세요"
+
+            requestPermissions(
+                arrayOf(
+                    Manifest.permission.ACCESS_COARSE_LOCATION,
+                    Manifest.permission.ACCESS_FINE_LOCATION
+                ),
+                LOCATION_PERMISSION_REQUEST
+            )
+            return
+        }
+
+        diaryWeatherText.text = "📍 지역 확인 중 · 날씨 확인 중"
+
+        Thread {
+            try {
+                val manager =
+                    getSystemService(LOCATION_SERVICE) as LocationManager
+
+                val providers = manager.getProviders(true)
+                var bestLocation: Location? = null
+
+                for (provider in providers) {
+                    try {
+                        val candidate = manager.getLastKnownLocation(provider)
+
+                        if (candidate != null &&
+                            (bestLocation == null ||
+                                candidate.time > bestLocation.time)
+                        ) {
+                            bestLocation = candidate
+                        }
+                    } catch (_: SecurityException) {
+                    }
+                }
+
+                val previous = bestLocation
+
+                if (previous != null) {
+                    loadWeatherAndAddress(previous)
+                }
+
+                requestFreshLocation(manager)
+
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed &&
+                        ::diaryWeatherText.isInitialized &&
+                        previous == null
+                    ) {
+                        diaryWeatherText.text = "📍 현재 위치 확인 중..."
+                    }
+                }
+
+            } catch (_: Exception) {
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed &&
+                        ::diaryWeatherText.isInitialized
+                    ) {
+                        diaryWeatherText.text =
+                            "📍 위치를 확인할 수 없습니다."
+                    }
+                }
+            }
+        }.start()
+    }
+
+    private fun requestFreshLocation(manager: LocationManager) {
+        try {
+            if (!hasLocationPermission()) return
+
+            removeWeatherLocationUpdates()
+
+            val providers = manager.getProviders(true)
+
+            val provider = when {
+                providers.contains(LocationManager.NETWORK_PROVIDER) ->
+                    LocationManager.NETWORK_PROVIDER
+
+                providers.contains(LocationManager.GPS_PROVIDER) ->
+                    LocationManager.GPS_PROVIDER
+
+                else -> null
+            } ?: return
+
+            val listener = object : LocationListener {
+
+                override fun onLocationChanged(location: Location) {
+                    try {
+                        manager.removeUpdates(this)
+                    } catch (_: Exception) {
+                    }
+
+                    weatherLocationListener = null
+                    loadWeatherAndAddress(location)
+                }
+
+                @Deprecated("Deprecated")
+                override fun onStatusChanged(
+                    provider: String?,
+                    status: Int,
+                    extras: Bundle?
+                ) {
+                }
+
+                override fun onProviderEnabled(provider: String) {
+                }
+
+                override fun onProviderDisabled(provider: String) {
+                }
+            }
+
+            weatherLocationListener = listener
+
+            manager.requestLocationUpdates(
+                provider,
+                1000L,
+                0f,
+                listener,
+                Looper.getMainLooper()
+            )
+
+        } catch (_: SecurityException) {
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun removeWeatherLocationUpdates() {
+        try {
+            val listener = weatherLocationListener ?: return
+            val manager =
+                getSystemService(LOCATION_SERVICE) as LocationManager
+
+            manager.removeUpdates(listener)
+            weatherLocationListener = null
+
+        } catch (_: Exception) {
+            weatherLocationListener = null
+        }
+    }
+
+    private fun loadWeatherAndAddress(location: Location) {
+        Thread {
+            var area = "현재 위치"
+            var weather = "날씨 확인 실패"
+
+            try {
+                if (Geocoder.isPresent()) {
+                    val geocoder = Geocoder(this, Locale.KOREAN)
+
+                    @Suppress("DEPRECATION")
+                    val addresses = geocoder.getFromLocation(
+                        location.latitude,
+                        location.longitude,
+                        1
+                    )
+
+                    if (!addresses.isNullOrEmpty()) {
+                        val address = addresses[0]
+
+                        area = address.subLocality
+                            ?: address.locality
+                            ?: address.subAdminArea
+                            ?: address.adminArea
+                            ?: "현재 위치"
+                    }
+                }
+            } catch (_: Exception) {
+            }
+
+            var connection: HttpURLConnection? = null
+
+            try {
+                val url = URL(
+                    "https://api.open-meteo.com/v1/forecast" +
+                        "?latitude=${location.latitude}" +
+                        "&longitude=${location.longitude}" +
+                        "&current=temperature_2m,weather_code" +
+                        "&timezone=auto"
+                )
+
+                connection = url.openConnection() as HttpURLConnection
+                connection.connectTimeout = 10000
+                connection.readTimeout = 10000
+                connection.requestMethod = "GET"
+                connection.connect()
+
+                val response = connection.inputStream
+                    .bufferedReader()
+                    .use { it.readText() }
+
+                val json = JSONObject(response)
+                val current = json.getJSONObject("current")
+
+                val temperature = current.getDouble("temperature_2m")
+                val code = current.getInt("weather_code")
+
+                val description = when (code) {
+                    0 -> "맑음"
+                    1 -> "대체로 맑음"
+                    2 -> "구름 조금"
+                    3 -> "흐림"
+                    45, 48 -> "안개"
+                    51, 53, 55 -> "이슬비"
+                    56, 57 -> "어는 이슬비"
+                    61, 63, 65 -> "비"
+                    66, 67 -> "어는 비"
+                    71, 73, 75 -> "눈"
+                    77 -> "싸락눈"
+                    80, 81, 82 -> "소나기"
+                    85, 86 -> "눈 소나기"
+                    95, 96, 99 -> "뇌우"
+                    else -> "날씨 정보"
+                }
+
+                weather = "$description ${temperature.toInt()}°C"
+
+            } catch (_: Exception) {
+                weather = "날씨 확인 실패"
+            } finally {
+                connection?.disconnect()
+            }
+
+            val result = "📍 $area · $weather"
+
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed &&
+                    ::diaryWeatherText.isInitialized
+                ) {
+                    diaryWeatherText.text = result
