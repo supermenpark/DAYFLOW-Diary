@@ -1,3 +1,4 @@
+
 package com.supermenpark.dayflowdiary
 
 import android.app.Activity
@@ -10,21 +11,17 @@ import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
 import android.view.Gravity
-import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.TextView
-import android.widget.VideoView
-import android.widget.MediaController
-import android.widget.Toast
+import android.widget.*
 import java.io.File
 import java.util.Locale
 
 class VideoGalleryActivity : Activity() {
+
     private val folder by lazy { File(filesDir, "diary_videos") }
     private lateinit var list: LinearLayout
 
     private val paper = Color.rgb(255, 253, 246)
-    private val backgroundColor = Color.rgb(244, 240, 229)
+    private val page = Color.rgb(244, 240, 229)
     private val ink = Color.rgb(65, 61, 53)
     private val olive = Color.rgb(105, 101, 72)
     private val border = Color.rgb(216, 209, 194)
@@ -48,38 +45,42 @@ class VideoGalleryActivity : Activity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(18), dp(18), dp(18))
-            setBackgroundColor(backgroundColor)
+            setBackgroundColor(page)
         }
 
         root.addView(TextView(this).apply {
-            text = "나의 동영상"
-            textSize = 24f
+            text = "나의 동영상첩"
+            textSize = 25f
             typeface = Typeface.create("serif", Typeface.BOLD)
             setTextColor(ink)
-            setPadding(dp(3), dp(8), dp(3), dp(5))
+            setPadding(dp(4), dp(10), dp(4), dp(5))
         })
 
         root.addView(TextView(this).apply {
-            text = "소중한 순간을 동영상으로 보관하세요."
+            text = "소중한 순간을 영화처럼 간직하세요."
             textSize = 13f
             setTextColor(Color.GRAY)
-            setPadding(dp(3), 0, dp(3), dp(16))
+            setPadding(dp(4), 0, dp(4), dp(18))
         })
 
         root.addView(TextView(this).apply {
-            text = "+ 휴대폰에서 동영상 가져오기"
-            textSize = 15f
+            text = "+ 동영상 가져오기"
             gravity = Gravity.CENTER
+            textSize = 15f
             setTextColor(Color.WHITE)
-            setPadding(dp(12), dp(15), dp(12), dp(15))
-            background = rounded(olive, 12)
+            setPadding(dp(12), dp(16), dp(12), dp(16))
+            background = metallicOlive()
+            elevation = dp(4).toFloat()
             setOnClickListener { openPicker() }
         }, LinearLayout.LayoutParams(-1, -2).apply {
-            setMargins(0, 0, 0, dp(14))
+            setMargins(0, 0, 0, dp(18))
         })
 
         val scroll = ScrollView(this)
-        list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        list = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+
         scroll.addView(list)
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
@@ -88,125 +89,237 @@ class VideoGalleryActivity : Activity() {
 
     private fun openPicker() {
         try {
-            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                addCategory(Intent.CATEGORY_OPENABLE)
-                type = "video/*"
-                putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }, PICK_VIDEO)
+            startActivityForResult(
+                Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "video/*"
+                    putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                    addFlags(
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
+                },
+                PICK_VIDEO
+            )
         } catch (_: Exception) {
-            Toast.makeText(this, "동영상 선택 기능을 열 수 없습니다.", Toast.LENGTH_SHORT).show()
+            toast("동영상 선택 기능을 열 수 없습니다.")
         }
     }
 
-    @Deprecated("Deprecated in Android")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+    @Deprecated("Deprecated")
+    override fun onActivityResult(
+        requestCode: Int,
+        resultCode: Int,
+        data: Intent?
+    ) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != PICK_VIDEO || resultCode != RESULT_OK || data == null) return
+
+        if (requestCode != PICK_VIDEO ||
+            resultCode != RESULT_OK || data == null
+        ) return
 
         val uris = mutableListOf<Uri>()
-        data.clipData?.let { clip ->
-            for (i in 0 until clip.itemCount) uris.add(clip.getItemAt(i).uri)
+
+        data.clipData?.let {
+            for (i in 0 until it.itemCount) {
+                uris.add(it.getItemAt(i).uri)
+            }
         }
+
         if (uris.isEmpty()) data.data?.let { uris.add(it) }
 
         var added = 0
+
         uris.forEach { uri ->
             try {
                 val name = displayName(uri)
                 var ext = name.substringAfterLast(".", "")
+
                 if (ext.isBlank() || ext.length > 8) {
-                    ext = when (contentResolver.getType(uri)?.lowercase(Locale.ROOT)) {
+                    ext = when (
+                        contentResolver.getType(uri)?.lowercase(Locale.ROOT)
+                    ) {
                         "video/3gpp" -> "3gp"
                         "video/webm" -> "webm"
                         "video/quicktime" -> "mov"
-                        "video/x-matroska" -> "mkv"
                         else -> "mp4"
                     }
                 }
-                ext = ext.replace(Regex("[^A-Za-z0-9]"), "").ifBlank { "mp4" }
-                val output = File(folder, "video_${System.currentTimeMillis()}_${added}.$ext")
-                val copied = contentResolver.openInputStream(uri)?.use { input ->
-                    output.outputStream().use { out -> input.copyTo(out) }
+
+                ext = ext.replace(
+                    Regex("[^A-Za-z0-9]"), ""
+                ).ifBlank { "mp4" }
+
+                val output = File(
+                    folder,
+                    "video_${System.currentTimeMillis()}_${added}.$ext"
+                )
+
+                val copied = contentResolver.openInputStream(uri)?.use {
+                    input ->
+                    output.outputStream().use { out ->
+                        input.copyTo(out)
+                    }
                     true
                 } ?: false
-                if (copied && output.length() > 0L) added++ else output.delete()
-            } catch (_: Exception) { }
+
+                if (copied && output.length() > 0L) {
+                    added++
+                } else {
+                    output.delete()
+                }
+            } catch (_: Exception) {
+            }
         }
 
         refreshList()
-        Toast.makeText(this, "${added}개의 동영상을 보관했습니다.", Toast.LENGTH_LONG).show()
+        toast("${added}개의 동영상을 보관했습니다.")
     }
 
     private fun displayName(uri: Uri): String {
-        var result = "video.mp4"
-        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+        var name = "video.mp4"
+
+        contentResolver.query(
+            uri,
+            arrayOf(OpenableColumns.DISPLAY_NAME),
+            null, null, null
+        )?.use {
             if (it.moveToFirst()) {
-                val index = it.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                if (index >= 0) result = it.getString(index) ?: result
+                val index = it.getColumnIndex(
+                    OpenableColumns.DISPLAY_NAME
+                )
+                if (index >= 0) {
+                    name = it.getString(index) ?: name
+                }
             }
         }
-        return result
+
+        return name
     }
 
     private fun refreshList() {
         if (!::list.isInitialized) return
+
         list.removeAllViews()
-        val files = folder.listFiles()?.filter { it.isFile && it.length() > 0L }
-            ?.sortedByDescending { it.lastModified() } ?: emptyList()
+
+        val files = folder.listFiles()
+            ?.filter { it.isFile && it.length() > 0L }
+            ?.sortedByDescending { it.lastModified() }
+            ?: emptyList()
 
         if (files.isEmpty()) {
             list.addView(TextView(this).apply {
-                text = "\n\n▶\n\n아직 보관한 동영상이 없습니다.\n위 버튼을 눌러 동영상을 추가해 보세요."
-                textSize = 15f
+                text = "\n\n▶\n\n아직 동영상이 없습니다.\n소중한 영상을 추가해 보세요."
                 gravity = Gravity.CENTER
+                textSize = 15f
                 setTextColor(Color.GRAY)
-                setPadding(dp(12), dp(35), dp(12), dp(35))
-                background = rounded(paper, 12, border)
-            }, LinearLayout.LayoutParams(-1, dp(230)))
+                background = frameBackground()
+                setPadding(dp(15), dp(30), dp(15), dp(30))
+            }, LinearLayout.LayoutParams(-1, dp(250)))
             return
         }
 
         files.forEach { file ->
-            val card = LinearLayout(this).apply {
+
+            val outer = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(dp(13), dp(12), dp(13), dp(12))
-                background = rounded(paper, 12, border)
+                setPadding(dp(7), dp(7), dp(7), dp(7))
+                background = frameBackground()
+                elevation = dp(4).toFloat()
             }
-            card.addView(TextView(this).apply {
-                text = "▶  ${file.name.substringAfter("_", file.name)}"
-                textSize = 15f
+
+            val frame = FrameLayout(this).apply {
+                background = rounded(
+                    Color.rgb(65, 62, 52), 12
+                )
+                clipToOutline = true
+            }
+
+            val preview = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(dp(10), dp(20), dp(10), dp(20))
+                background = GradientDrawable(
+                    GradientDrawable.Orientation.TL_BR,
+                    intArrayOf(
+                        Color.rgb(83, 79, 65),
+                        Color.rgb(39, 38, 32)
+                    )
+                )
+                setOnClickListener { play(file) }
+            }
+
+            preview.addView(TextView(this).apply {
+                text = "▶"
+                textSize = 38f
+                gravity = Gravity.CENTER
+                setTextColor(Color.rgb(235, 222, 183))
+            })
+
+            preview.addView(TextView(this).apply {
+                text = "VIDEO"
+                textSize = 10f
+                gravity = Gravity.CENTER
+                setTextColor(Color.rgb(225, 217, 192))
+                letterSpacing = 0.2f
+            })
+
+            frame.addView(
+                preview,
+                FrameLayout.LayoutParams(-1, dp(155))
+            )
+
+            outer.addView(
+                frame,
+                LinearLayout.LayoutParams(-1, -2)
+            )
+
+            outer.addView(TextView(this).apply {
+                text = file.name.substringAfter("_", file.name)
+                textSize = 14f
+                typeface = Typeface.create(
+                    "serif", Typeface.BOLD
+                )
                 setTextColor(ink)
-                setPadding(dp(3), dp(5), dp(3), dp(10))
+                setPadding(dp(9), dp(13), dp(9), dp(10))
                 maxLines = 2
                 setOnClickListener { play(file) }
             })
 
-            val row = LinearLayout(this).apply {
+            val actions = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
             }
-            row.addView(TextView(this).apply {
-                text = "동영상 재생"
-                textSize = 13f
+
+            actions.addView(TextView(this).apply {
+                text = "▶ 재생하기"
                 gravity = Gravity.CENTER
+                textSize = 13f
                 setTextColor(Color.WHITE)
-                setPadding(dp(15), dp(9), dp(15), dp(9))
-                background = rounded(olive, 9)
+                background = metallicOlive()
+                setPadding(dp(15), dp(10), dp(15), dp(10))
                 setOnClickListener { play(file) }
             }, LinearLayout.LayoutParams(0, -2, 1f))
-            row.addView(TextView(this).apply {
+
+            actions.addView(TextView(this).apply {
                 text = "삭제"
-                textSize = 13f
                 gravity = Gravity.CENTER
+                textSize = 13f
                 setTextColor(olive)
-                setPadding(dp(15), dp(9), dp(15), dp(9))
+                setPadding(dp(20), dp(10), dp(20), dp(10))
                 setOnClickListener { confirmDelete(file) }
             })
-            card.addView(row)
-            list.addView(card, LinearLayout.LayoutParams(-1, -2).apply {
-                setMargins(0, 0, 0, dp(10))
-            })
+
+            outer.addView(
+                actions,
+                LinearLayout.LayoutParams(-1, -2)
+            )
+
+            list.addView(
+                outer,
+                LinearLayout.LayoutParams(-1, -2).apply {
+                    setMargins(0, 0, 0, dp(16))
+                }
+            )
         }
     }
 
@@ -214,6 +327,7 @@ class VideoGalleryActivity : Activity() {
         val player = VideoView(this).apply {
             layoutParams = LinearLayout.LayoutParams(-1, dp(250))
         }
+
         val controller = MediaController(this)
         controller.setAnchorView(player)
         player.setMediaController(controller)
@@ -223,30 +337,64 @@ class VideoGalleryActivity : Activity() {
             .setView(player)
             .setPositiveButton("닫기", null)
             .create()
-        dialog.setOnDismissListener { player.stopPlayback() }
+
+        dialog.setOnDismissListener {
+            player.stopPlayback()
+        }
+
         dialog.show()
         player.setVideoURI(Uri.fromFile(file))
-        player.setOnPreparedListener { player.start() }
+        player.setOnPreparedListener {
+            player.start()
+        }
     }
 
     private fun confirmDelete(file: File) {
         AlertDialog.Builder(this)
+            .setTitle("동영상 삭제")
             .setMessage("이 동영상을 삭제할까요?")
             .setNegativeButton("취소", null)
             .setPositiveButton("삭제") { _, _ ->
-                val ok = file.delete()
+                val success = file.delete()
                 refreshList()
-                Toast.makeText(this, if (ok) "동영상을 삭제했습니다." else "삭제하지 못했습니다.", Toast.LENGTH_SHORT).show()
+                toast(
+                    if (success) "동영상을 삭제했습니다."
+                    else "삭제하지 못했습니다."
+                )
             }
             .show()
     }
 
-    private fun rounded(color: Int, radius: Int, stroke: Int? = null) =
+    private fun frameBackground() = GradientDrawable().apply {
+        setColor(paper)
+        cornerRadius = dp(15).toFloat()
+        setStroke(dp(1), border)
+    }
+
+    private fun rounded(color: Int, radius: Int) =
         GradientDrawable().apply {
             setColor(color)
             cornerRadius = dp(radius).toFloat()
-            if (stroke != null) setStroke(dp(1), stroke)
         }
 
-    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+    private fun metallicOlive() = GradientDrawable(
+        GradientDrawable.Orientation.TOP_BOTTOM,
+        intArrayOf(
+            Color.rgb(190, 180, 143),
+            Color.rgb(105, 101, 72),
+            Color.rgb(78, 76, 56)
+        )
+    ).apply {
+        cornerRadius = dp(10).toFloat()
+        setStroke(dp(1), Color.rgb(225, 216, 185))
+    }
+
+    private fun toast(message: String) {
+        Toast.makeText(
+            this, message, Toast.LENGTH_SHORT
+        ).show()
+    }
+
+    private fun dp(value: Int) =
+        (value * resources.displayMetrics.density).toInt()
 }
