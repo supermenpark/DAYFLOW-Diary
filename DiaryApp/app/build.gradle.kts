@@ -1,3 +1,4 @@
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -5,14 +6,13 @@ plugins {
 
 android {
     namespace = "com.supermenpark.dayflowdiary"
+
     compileSdk = 35
 
     defaultConfig {
         applicationId = "com.supermenpark.dayflowdiary"
         minSdk = 23
         targetSdk = 35
-
-        // 기존 버전 1에서 2로 증가
         versionCode = 2
         versionName = "0.1.1"
     }
@@ -28,5 +28,9 @@ android {
 }
 
 dependencies {
+    // 사진 EXIF 회전 정보 처리
     implementation("androidx.exifinterface:exifinterface:1.3.7")
+
+    // 지문 및 기기 잠금 인증
+    implementation("androidx.biometric:biometric:1.1.0")
 }
