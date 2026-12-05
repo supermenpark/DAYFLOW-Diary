@@ -85,4 +85,3 @@ class DiaryLockActivity : FragmentActivity() {
         prompt.authenticate(promptInfo)
     }
 }
-
