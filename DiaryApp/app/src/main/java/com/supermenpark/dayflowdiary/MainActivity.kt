@@ -1,5 +1,6 @@
 package com.supermenpark.dayflowdiary
 
+import android.app.Activity
 import android.content.Context
 import android.graphics.Color
 import android.os.Bundle
@@ -10,14 +11,13 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
-import androidx.fragment.app.FragmentActivity
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-class MainActivity : FragmentActivity() {
+class MainActivity : Activity() {
 
     private lateinit var titleInput: EditText
     private lateinit var contentInput: EditText
