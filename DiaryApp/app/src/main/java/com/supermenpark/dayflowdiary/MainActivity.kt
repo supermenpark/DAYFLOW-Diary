@@ -1,7 +1,9 @@
 package com.supermenpark.dayflowdiary
 
 import android.Manifest
+import android.app.Activity
 import android.app.AlertDialog
+import android.app.KeyguardManager
 import android.app.DatePickerDialog
 import android.content.ContentValues
 import android.content.Intent
@@ -20,6 +22,7 @@ import android.location.LocationManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.CancellationSignal
 import android.os.Environment
 import android.os.Looper
 import android.provider.DocumentsContract
@@ -30,11 +33,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.widget.*
-import androidx.biometric.BiometricManager
-import androidx.biometric.BiometricPrompt
-import androidx.core.content.ContextCompat
 import androidx.exifinterface.media.ExifInterface
-import androidx.fragment.app.FragmentActivity
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -49,7 +48,7 @@ import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 import kotlin.random.Random
 
-class MainActivity : FragmentActivity() {
+class MainActivity : Activity() {
 
     private val prefs by lazy {
         getSharedPreferences("my_diary", MODE_PRIVATE)
@@ -64,6 +63,7 @@ class MainActivity : FragmentActivity() {
     private val BACKUP_RESTORE_REQUEST = 611
     private val REINSTALL_RECOVER_REQUEST = 612
     private val LOCATION_PERMISSION_REQUEST = 720
+    private val AUTH_REQUEST = 800
 
     private lateinit var root: FrameLayout
     private lateinit var drawerPanel: LinearLayout
@@ -110,13 +110,10 @@ class MainActivity : FragmentActivity() {
         try {
             loadEntries()
             loadPhotos()
-            showBiometricAuthentication()
-        } catch (e: Throwable) {
-            showErrorScreen(
-                "시작 오류\n" + e.toString() + "\n\n" +
-                    e.stackTrace.take(8).joinToString("\n")
-            )
+        } catch (_: Throwable) {
         }
+
+        startAuthentication()
     }
 
     private fun showErrorScreen(message: String) {
@@ -132,84 +129,173 @@ class MainActivity : FragmentActivity() {
         )
     }
 
-    private fun getAllowedAuthenticators(): Int {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            BiometricManager.Authenticators.BIOMETRIC_STRONG or
-                BiometricManager.Authenticators.DEVICE_CREDENTIAL
-        } else {
-            BiometricManager.Authenticators.BIOMETRIC_WEAK or
-                BiometricManager.Authenticators.DEVICE_CREDENTIAL
+    private fun showLockScreen(message: String) {
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setBackgroundColor(pageBackground)
+            setPadding(dp(30), dp(30), dp(30), dp(30))
+        }
+
+        layout.addView(
+            TextView(this).apply {
+                text = "DAYFLOW\nDiary"
+                textSize = 28f
+                gravity = Gravity.CENTER
+                setTextColor(ink)
+                typeface = Typeface.create("serif", Typeface.BOLD)
+                setPadding(0, 0, 0, dp(24))
+            }
+        )
+
+        layout.addView(
+            TextView(this).apply {
+                text = message
+                textSize = 14f
+                gravity = Gravity.CENTER
+                setTextColor(Color.GRAY)
+                setPadding(0, 0, 0, dp(24))
+            }
+        )
+
+        layout.addView(
+            Button(this).apply {
+                text = "다시 인증하기"
+                isAllCaps = false
+                setTextColor(Color.WHITE)
+                background = metallicOlive(10)
+                setOnClickListener { startAuthentication() }
+            },
+            LinearLayout.LayoutParams(-1, dp(52))
+        )
+
+        setContentView(layout)
+    }
+
+    private fun openApp() {
+        if (isAuthenticated) return
+        isAuthenticated = true
+
+        try {
+            showScreen()
+        } catch (e: Throwable) {
+            showErrorScreen(
+                "화면 오류\n" + e.toString() + "\n\n" +
+                    e.stackTrace.take(8).joinToString("\n")
+            )
+            return
+        }
+
+        if (needsReinstallRecoveryPrompt) {
+            needsReinstallRecoveryPrompt = false
+            try {
+                promptReinstallRecovery()
+            } catch (_: Throwable) {
+            }
         }
     }
 
-    private fun showBiometricAuthentication() {
-        val authenticators = getAllowedAuthenticators()
-        val biometricManager = BiometricManager.from(this)
+    private fun startAuthentication() {
+        if (isAuthenticated) return
 
-        when (biometricManager.canAuthenticate(authenticators)) {
-            BiometricManager.BIOMETRIC_SUCCESS -> Unit
-            BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED -> {
-                showErrorScreen("휴대전화 설정에서 지문 또는 화면 잠금(PIN, 패턴)을 먼저 등록해 주세요.")
+        try {
+            val keyguard = getSystemService(KEYGUARD_SERVICE) as KeyguardManager
+            val secure = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                keyguard.isDeviceSecure
+            } else {
+                keyguard.isKeyguardSecure
+            }
+
+            if (!secure) {
+                Toast.makeText(
+                    this,
+                    "휴대전화에 화면 잠금이 없어 인증 없이 열었어요. 설정에서 잠금을 등록하면 일기를 보호할 수 있어요.",
+                    Toast.LENGTH_LONG
+                ).show()
+                openApp()
                 return
             }
-            else -> {
-                showErrorScreen(
-                    "이 기기에서는 인증을 사용할 수 없습니다.\n코드: " +
-                        biometricManager.canAuthenticate(authenticators)
-                )
-                return
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                try {
+                    authenticateWithBiometricPrompt()
+                } catch (_: Throwable) {
+                    authenticateWithKeyguard()
+                }
+            } else {
+                authenticateWithKeyguard()
             }
+        } catch (e: Throwable) {
+            showLockScreen("인증을 시작하지 못했습니다.\n" + e.javaClass.simpleName)
         }
+    }
 
-        val executor = ContextCompat.getMainExecutor(this)
+    private fun authenticateWithBiometricPrompt() {
+        val prompt = android.hardware.biometrics.BiometricPrompt.Builder(this)
+            .setTitle("DAYFLOW Diary 잠금")
+            .setSubtitle("지문 또는 휴대전화 화면 잠금으로 인증하세요.")
+            .setAllowedAuthenticators(
+                android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                    android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL
+            )
+            .build()
 
-        val biometricPrompt = BiometricPrompt(
-            this,
-            executor,
-            object : BiometricPrompt.AuthenticationCallback() {
+        prompt.authenticate(
+            CancellationSignal(),
+            mainExecutor,
+            object : android.hardware.biometrics.BiometricPrompt.AuthenticationCallback() {
 
                 override fun onAuthenticationSucceeded(
-                    result: BiometricPrompt.AuthenticationResult
+                    result: android.hardware.biometrics.BiometricPrompt.AuthenticationResult?
                 ) {
-                    super.onAuthenticationSucceeded(result)
-                    isAuthenticated = true
-                    showScreen()
+                    openApp()
+                }
 
-                    if (needsReinstallRecoveryPrompt) {
-                        needsReinstallRecoveryPrompt = false
-                        promptReinstallRecovery()
+                override fun onAuthenticationError(
+                    errorCode: Int,
+                    errString: CharSequence?
+                ) {
+                    // 5 = 취소됨, 10 = 사용자가 취소
+                    if (errorCode == 5 || errorCode == 10) {
+                        showLockScreen("인증이 취소되었습니다.")
+                    } else {
+                        try {
+                            authenticateWithKeyguard()
+                        } catch (_: Throwable) {
+                            showLockScreen("인증 오류 ($errorCode)\n${errString ?: ""}")
+                        }
                     }
                 }
 
                 override fun onAuthenticationFailed() {
-                    super.onAuthenticationFailed()
                     Toast.makeText(
                         this@MainActivity,
                         "지문을 다시 인식해 주세요.",
                         Toast.LENGTH_SHORT
                     ).show()
                 }
-
-                override fun onAuthenticationError(
-                    errorCode: Int,
-                    errString: CharSequence
-                ) {
-                    super.onAuthenticationError(errorCode, errString)
-                    showErrorScreen(
-                        "인증 오류\n코드: $errorCode\n$errString\n\n" +
-                            "앱을 완전히 종료한 뒤 다시 열어 주세요."
-                    )
-                }
             }
         )
+    }
 
-        val builder = BiometricPrompt.PromptInfo.Builder()
-            .setTitle("DAYFLOW Diary 잠금")
-            .setSubtitle("지문 또는 휴대전화 화면 잠금으로 인증하세요.")
-            .setAllowedAuthenticators(authenticators)
+    private fun authenticateWithKeyguard() {
+        try {
+            val keyguard = getSystemService(KEYGUARD_SERVICE) as KeyguardManager
+            val intent = keyguard.createConfirmDeviceCredentialIntent(
+                "DAYFLOW Diary 잠금",
+                "휴대전화 화면 잠금으로 인증하세요."
+            )
 
+            if (intent == null) {
+                openApp()
+                return
+            }
 
-        biometricPrompt.authenticate(builder.build())
+            @Suppress("DEPRECATION")
+            startActivityForResult(intent, AUTH_REQUEST)
+        } catch (e: Throwable) {
+            showLockScreen("인증 화면을 열 수 없습니다.\n" + e.javaClass.simpleName)
+        }
     }
 
     override fun onDestroy() {
@@ -1556,6 +1642,15 @@ class MainActivity : FragmentActivity() {
         data: Intent?
     ) {
         super.onActivityResult(requestCode, resultCode, data)
+
+        if (requestCode == AUTH_REQUEST) {
+            if (resultCode == RESULT_OK) {
+                openApp()
+            } else {
+                showLockScreen("인증이 취소되었습니다.")
+            }
+            return
+        }
 
         if (resultCode != RESULT_OK || data == null) return
 
