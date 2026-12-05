@@ -2,7 +2,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- 인터넷 및 위치 권한 -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
@@ -14,12 +13,10 @@
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
 
-        <!-- 동영상첩 -->
         <activity
             android:name=".VideoGalleryActivity"
             android:exported="false" />
 
-        <!-- 메인 화면 및 지문 인증 -->
         <activity
             android:name=".MainActivity"
             android:exported="true">
