@@ -65,6 +65,9 @@ class MainActivity : Activity() {
     private val LOCATION_PERMISSION_REQUEST = 720
     private val AUTH_REQUEST = 800
 
+    // 테스트용: false면 잠금 없이 바로 열림. 정상 확인 후 true로 바꾸세요.
+    private val REQUIRE_LOCK = false
+
     private lateinit var root: FrameLayout
     private lateinit var drawerPanel: LinearLayout
     private lateinit var scrim: View
@@ -197,6 +200,11 @@ class MainActivity : Activity() {
 
     private fun startAuthentication() {
         if (isAuthenticated) return
+
+        if (!REQUIRE_LOCK) {
+            openApp()
+            return
+        }
 
         try {
             val keyguard = getSystemService(KEYGUARD_SERVICE) as KeyguardManager
