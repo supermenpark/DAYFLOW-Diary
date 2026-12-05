@@ -107,10 +107,29 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        loadEntries()
-        loadPhotos()
+        try {
+            loadEntries()
+            loadPhotos()
+            showBiometricAuthentication()
+        } catch (e: Throwable) {
+            showErrorScreen(
+                "시작 오류\n" + e.toString() + "\n\n" +
+                    e.stackTrace.take(8).joinToString("\n")
+            )
+        }
+    }
 
-        showBiometricAuthentication()
+    private fun showErrorScreen(message: String) {
+        setContentView(
+            TextView(this).apply {
+                text = message
+                textSize = 14f
+                setTextColor(Color.BLACK)
+                setBackgroundColor(Color.WHITE)
+                setTextIsSelectable(true)
+                setPadding(40, 100, 40, 40)
+            }
+        )
     }
 
     private fun getAllowedAuthenticators(): Int {
@@ -118,7 +137,8 @@ class MainActivity : FragmentActivity() {
             BiometricManager.Authenticators.BIOMETRIC_STRONG or
                 BiometricManager.Authenticators.DEVICE_CREDENTIAL
         } else {
-            BiometricManager.Authenticators.BIOMETRIC_WEAK
+            BiometricManager.Authenticators.BIOMETRIC_WEAK or
+                BiometricManager.Authenticators.DEVICE_CREDENTIAL
         }
     }
 
@@ -129,21 +149,14 @@ class MainActivity : FragmentActivity() {
         when (biometricManager.canAuthenticate(authenticators)) {
             BiometricManager.BIOMETRIC_SUCCESS -> Unit
             BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED -> {
-                Toast.makeText(
-                    this,
-                    "휴대전화 설정에서 지문 또는 화면 잠금을 먼저 등록해 주세요.",
-                    Toast.LENGTH_LONG
-                ).show()
-                finish()
+                showErrorScreen("휴대전화 설정에서 지문 또는 화면 잠금(PIN, 패턴)을 먼저 등록해 주세요.")
                 return
             }
             else -> {
-                Toast.makeText(
-                    this,
-                    "이 기기에서는 생체 인증을 사용할 수 없습니다.",
-                    Toast.LENGTH_LONG
-                ).show()
-                finish()
+                showErrorScreen(
+                    "이 기기에서는 인증을 사용할 수 없습니다.\n코드: " +
+                        biometricManager.canAuthenticate(authenticators)
+                )
                 return
             }
         }
@@ -182,12 +195,10 @@ class MainActivity : FragmentActivity() {
                     errString: CharSequence
                 ) {
                     super.onAuthenticationError(errorCode, errString)
-                    Toast.makeText(
-                        this@MainActivity,
-                        "인증이 취소되었습니다.",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                    finish()
+                    showErrorScreen(
+                        "인증 오류\n코드: $errorCode\n$errString\n\n" +
+                            "앱을 완전히 종료한 뒤 다시 열어 주세요."
+                    )
                 }
             }
         )
@@ -197,9 +208,6 @@ class MainActivity : FragmentActivity() {
             .setSubtitle("지문 또는 휴대전화 화면 잠금으로 인증하세요.")
             .setAllowedAuthenticators(authenticators)
 
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-            builder.setNegativeButtonText("취소")
-        }
 
         biometricPrompt.authenticate(builder.build())
     }
@@ -1004,7 +1012,7 @@ class MainActivity : FragmentActivity() {
             cardsArea.removeAllViews()
             val q = keyword.trim().lowercase(Locale.getDefault())
             val filtered = if (q.isEmpty()) {
-                entries
+                entries.toList()
             } else {
                 entries.filter {
                     it.title.lowercase(Locale.getDefault()).contains(q) ||
@@ -1177,12 +1185,22 @@ class MainActivity : FragmentActivity() {
                 background = softSilver(10)
                 elevation = dp(3).toFloat()
                 setOnClickListener {
-                    startActivity(
-                        Intent(
-                            this@MainActivity,
-                            VideoGalleryActivity::class.java
+                    try {
+                        startActivity(
+                            Intent(
+                                this@MainActivity,
+                                Class.forName(
+                                    "com.supermenpark.dayflowdiary.VideoGalleryActivity"
+                                )
+                            )
                         )
-                    )
+                    } catch (_: Exception) {
+                        Toast.makeText(
+                            this@MainActivity,
+                            "동영상첩을 열 수 없습니다.",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
                 }
             },
             LinearLayout.LayoutParams(-1, -2).apply {
@@ -1391,18 +1409,16 @@ class MainActivity : FragmentActivity() {
                 )
             }
 
-            grid.addView(
-                frame,
-                android.widget.GridLayout.LayoutParams().apply {
-                    width = 0
-                    height = dp(125)
-                    columnSpec = android.widget.GridLayout.spec(
-                        android.widget.GridLayout.UNDEFINED,
-                        1f
-                    )
-                    setMargins(dp(4), dp(4), dp(4), dp(4))
-                }
+            val gridParams = android.widget.GridLayout.LayoutParams()
+            gridParams.width = 0
+            gridParams.height = dp(125)
+            gridParams.columnSpec = android.widget.GridLayout.spec(
+                android.widget.GridLayout.UNDEFINED,
+                1f
             )
+            gridParams.setMargins(dp(4), dp(4), dp(4), dp(4))
+
+            grid.addView(frame, gridParams)
         }
 
         target.addView(grid)
@@ -1697,11 +1713,10 @@ class MainActivity : FragmentActivity() {
 
         if (degrees == 0f) return bitmap
 
-        val matrix = Matrix().apply {
-            postRotate(degrees)
-        }
+        val matrix = Matrix()
+        matrix.postRotate(degrees)
 
-        return Bitmap.createBitmap(
+        val rotated = Bitmap.createBitmap(
             bitmap,
             0,
             0,
@@ -1709,9 +1724,10 @@ class MainActivity : FragmentActivity() {
             bitmap.height,
             matrix,
             true
-        ).also {
-            if (it !== bitmap) bitmap.recycle()
-        }
+        )
+
+        if (rotated !== bitmap) bitmap.recycle()
+        return rotated
     }
 
     private fun showPhoto(value: String) {
@@ -1996,10 +2012,11 @@ class MainActivity : FragmentActivity() {
                 for (provider in providers) {
                     try {
                         val candidate = manager.getLastKnownLocation(provider)
+                        val currentBest = bestLocation
 
                         if (candidate != null &&
-                            (bestLocation == null ||
-                                candidate.time > bestLocation.time)
+                            (currentBest == null ||
+                                candidate.time > currentBest.time)
                         ) {
                             bestLocation = candidate
                         }
@@ -2451,4 +2468,3 @@ class MainActivity : FragmentActivity() {
             .show()
     }
 }
-
