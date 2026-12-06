@@ -4,6 +4,7 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
 
     <application
         android:allowBackup="true"
@@ -13,7 +14,7 @@
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
 
         <activity
-            android:name=".DiaryLockActivity"
+            android:name=".MainActivity"
             android:exported="true">
 
             <intent-filter>
@@ -25,10 +26,6 @@
 
         <activity
             android:name=".VideoGalleryActivity"
-            android:exported="false" />
-
-        <activity
-            android:name=".MainActivity"
             android:exported="false" />
 
     </application>
