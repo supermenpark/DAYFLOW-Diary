@@ -65,8 +65,8 @@ class MainActivity : Activity() {
     private val LOCATION_PERMISSION_REQUEST = 720
     private val AUTH_REQUEST = 800
 
-    // 테스트용: false면 잠금 없이 바로 열림. 정상 확인 후 true로 바꾸세요.
-    private val REQUIRE_LOCK = false
+    // true: 잠금 사용 / false: 잠금 없이 바로 열림(문제 확인용)
+    private val REQUIRE_LOCK = true
 
     private lateinit var root: FrameLayout
     private lateinit var drawerPanel: LinearLayout
@@ -110,6 +110,26 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        // 이전 실행에서 앱이 튕겼다면 원인을 화면에 보여줌
+        val crashPrefs = getSharedPreferences("crash_log", MODE_PRIVATE)
+        val savedCrash = crashPrefs.getString("trace", null)
+        if (!savedCrash.isNullOrBlank()) {
+            showCrashReport(savedCrash)
+            return
+        }
+
+        // 앞으로 튕기면 원인을 저장해 둠
+        val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            try {
+                crashPrefs.edit()
+                    .putString("trace", error.stackTraceToString().take(3500))
+                    .commit()
+            } catch (_: Throwable) {
+            }
+            previousHandler?.uncaughtException(thread, error)
+        }
+
         try {
             loadEntries()
             loadPhotos()
@@ -117,6 +137,48 @@ class MainActivity : Activity() {
         }
 
         startAuthentication()
+    }
+
+    private fun showCrashReport(trace: String) {
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.WHITE)
+            setPadding(30, 80, 30, 30)
+        }
+
+        layout.addView(
+            TextView(this).apply {
+                text = "이전 실행에서 앱이 멈춘 원인입니다.\n이 화면을 캡처해서 보내주세요."
+                textSize = 15f
+                setTextColor(Color.BLACK)
+                setPadding(0, 0, 0, 20)
+            }
+        )
+
+        layout.addView(
+            Button(this).apply {
+                text = "기록 지우고 앱 다시 시작"
+                isAllCaps = false
+                setOnClickListener {
+                    getSharedPreferences("crash_log", MODE_PRIVATE)
+                        .edit().remove("trace").commit()
+                    recreate()
+                }
+            }
+        )
+
+        val scroll = ScrollView(this)
+        scroll.addView(
+            TextView(this).apply {
+                text = trace
+                textSize = 11f
+                setTextColor(Color.BLACK)
+                setTextIsSelectable(true)
+            }
+        )
+        layout.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        setContentView(layout)
     }
 
     private fun showErrorScreen(message: String) {
