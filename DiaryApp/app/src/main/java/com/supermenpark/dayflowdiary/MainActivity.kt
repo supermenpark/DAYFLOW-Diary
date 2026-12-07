@@ -1469,41 +1469,43 @@ class MainActivity : FragmentActivity() {
             "총 ${entries.size}개의 기록이 쌓였어요."
         }
     }
-    private fun showBackupRestoreDialog() {
-        AlertDialog.Builder(this)
-            .setTitle("데이터 백업 · 복원")
-            .setItems(
-                arrayOf(
-                    "백업 파일 내보내기 (ZIP)",
-                    "백업 파일 가져오기 (ZIP)"
-                )
-            ) { _, which ->
-                when (which) {
-                    0 -> {
-                        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
-                            addCategory(Intent.CATEGORY_OPENABLE)
-                            type = "application/zip"
-                            putExtra(
-                                Intent.EXTRA_TITLE,
-                                "dayflow_diary_backup_${today()}.zip"
-                            )
-                        }
-                        @Suppress("DEPRECATION")
-                        startActivityForResult(intent, BACKUP_CREATE_REQUEST)
+    
+private fun showBackupRestoreDialog() {
+    AlertDialog.Builder(this)
+        .setTitle("데이터 백업 · 복원")
+        .setItems(
+            arrayOf(
+                "백업 파일 내보내기 (ZIP)",
+                "백업 파일 가져오기 (ZIP)"
+            )
+        ) { _, which ->
+            when (which) {
+                0 -> {
+                    val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "application/zip"
+                        putExtra(
+                            Intent.EXTRA_TITLE,
+                            "dayflow_diary_backup_${today()}.zip"
+                        )
                     }
-                    1 -> {
-                        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                            addCategory(Intent.CATEGORY_OPENABLE)
-                            type = "application/zip"
-                        }
-                        @Suppress("DEPRECATION")
-                        startActivityForResult(intent, BACKUP_RESTORE_REQUEST)
-                    }
+                    @Suppress("DEPRECATION")
+                    startActivityForResult(intent, BACKUP_CREATE_REQUEST)
                 }
-            }                }
+
+                1 -> {
+                    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "application/zip"
+                    }
+                    @Suppress("DEPRECATION")
+                    startActivityForResult(intent, BACKUP_RESTORE_REQUEST)
+                }
             }
-            .show()
-    }
+        }
+        .show()
+}
+
     private fun createDiaryBackup(uri: Uri) {
         try {
             contentResolver.openOutputStream(uri)?.use { out ->
