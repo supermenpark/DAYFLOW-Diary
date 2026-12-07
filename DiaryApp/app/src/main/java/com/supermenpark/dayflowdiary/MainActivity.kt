@@ -13,63 +13,6 @@ import android.graphics.Matrix
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
-    private fun publicDiaryDir(): File {
-        val docsDir =
-            Environment.getExternalStoragePublicDirectory(
-                Environment.DIRECTORY_DOCUMENTS
-            )
-        return File(docsDir, "DAYFLOW-Diary").apply {
-            if (!exists()) mkdirs()
-        }
-    }
-
-    private fun publicDiaryEntriesFile(): File {
-        return File(publicDiaryDir(), "entries.json")
-    }
-
-    private fun publicPhotoDir(): File {
-        val picturesDir =
-            Environment.getExternalStoragePublicDirectory(
-                Environment.DIRECTORY_PICTURES
-            )
-        return File(picturesDir, "DAYFLOW-Diary").apply {
-            if (!exists()) mkdirs()
-        }
-    }
-
-    private fun isImageFile(file: File): Boolean {
-        if (!file.isFile || file.length() <= 0L) return false
-        val name = file.name.lowercase(Locale.ROOT)
-        return name.endsWith(".jpg") ||
-            name.endsWith(".jpeg") ||
-            name.endsWith(".png") ||
-            name.endsWith(".webp") ||
-            name.endsWith(".gif")
-    }
-
-    private fun openPhotoPicker() {
-        try {
-            externalFlowInProgress = true
-            @Suppress("DEPRECATION")
-            startActivityForResult(
-                Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                    addCategory(Intent.CATEGORY_OPENABLE)
-                    type = "image/*"
-                    putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                },
-                PHOTO_PICK_REQUEST
-            )
-        } catch (_: Exception) {
-            externalFlowInProgress = false
-            Toast.makeText(
-                this,
-                "사진 선택 기능을 열 수 없습니다.",
-                Toast.LENGTH_SHORT
-            ).show()
-        }
-    }
-
 import android.location.Geocoder
 import android.location.Location
 import android.location.LocationListener
@@ -705,7 +648,6 @@ class MainActivity : FragmentActivity() {
             .maxByOrNull { it.lastModified() }
     }
 
-    // 기기에 남아 있는 이전 일기/사진/ZIP 백업을 자동으로 찾아 복원합니다.
     private fun autoRecover(): Boolean {
         var recovered = false
         if (entries.isEmpty()) {
@@ -2523,5 +2465,331 @@ class MainActivity : FragmentActivity() {
         bar.addView(
             TextView(this).apply {
                 text = if (selectedPhotoUris.isEmpty()) {
-                    "사진을 길게 눌러 여러
+                    "사진을 길게 눌러 여러 장을 선택하세요."
+                } else {
+                    "${selectedPhotoUris.size}장 선택됨"
+                }
+                textSize = 12f
+                setTextColor(Color.GRAY)
+            },
+            LinearLayout.LayoutParams(0, -2, 1f)
+        )
+        if (selectedPhotoUris.isNotEmpty()) {
+            bar.addView(
+                TextView(this).apply {
+                    text = if (allSelected) "선택 해제" else "전체 선택"
+                    textSize = 12f
+                    gravity = Gravity.CENTER
+                    setTextColor(ink)
+                    setPadding(dp(11), dp(9), dp(11), dp(9))
+                    background = softSilver(9)
+                    elevation = dp(2).toFloat()
+                    setOnClickListener {
+                        if (allSelected) {
+                            selectedPhotoUris.clear()
+                        } else {
+                            selectedPhotoUris.clear()
+                            selectedPhotoUris.addAll(photoUris)
+                        }
+                        showScreen()
+                    }
+                },
+                LinearLayout.LayoutParams(-2, -2).apply {
+                    setMargins(0, 0, dp(6), 0)
+                }
+            )
+        }
+        bar.addView(
+            TextView(this).apply {
+                text = "선택 삭제"
+                textSize = 13f
+                gravity = Gravity.CENTER
+                setTextColor(Color.WHITE)
+                setPadding(dp(13), dp(9), dp(13), dp(9))
+                background = metallicOlive(9)
+                elevation = dp(3).toFloat()
+                visibility = if (selectedPhotoUris.isEmpty()) {
+                    View.GONE
+                } else {
+                    View.VISIBLE
+                }
+                setOnClickListener {
+                    if (selectedPhotoUris.isEmpty()) {
+                        return@setOnClickListener
+                    }
+                    AlertDialog.Builder(this@MainActivity)
+                        .setMessage("${selectedPhotoUris.size}장의 사진을 삭제할까요?")
+                        .setNegativeButton("취소", null)
+                        .setPositiveButton("삭제") { _, _ ->
+                            selectedPhotoUris.toList().forEach {
+                                deleteStoredPhoto(it)
+                                photoUris.remove(it)
+                            }
+                            selectedPhotoUris.clear()
+                            savePhotos()
+                            showScreen()
+                            Toast.makeText(
+                                this@MainActivity,
+                                "선택한 사진을 삭제했습니다.",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                        .show()
+                }
+            }
+        )
+        target.addView(bar)
 
+        val grid = android.widget.GridLayout(this).apply {
+            columnCount = 3
+            alignmentMode = android.widget.GridLayout.ALIGN_BOUNDS
+            useDefaultMargins = false
+        }
+        photoUris.forEach { value ->
+            val isSelected = selectedPhotoUris.contains(value)
+            val frame = FrameLayout(this).apply {
+                background = GradientDrawable().apply {
+                    setColor(Color.rgb(255, 253, 246))
+                    cornerRadius = dp(10).toFloat()
+                    setStroke(dp(1), Color.rgb(216, 209, 194))
+                }
+                elevation = dp(3).toFloat()
+                setPadding(dp(5), dp(5), dp(5), dp(5))
+            }
+            val image = ImageView(this).apply {
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                background = GradientDrawable().apply {
+                    setColor(Color.rgb(244, 240, 229))
+                    cornerRadius = dp(6).toFloat()
+                }
+                clipToOutline = true
+                try {
+                    setImageBitmap(loadCorrectedPhoto(value, 900))
+                } catch (_: Exception) {
+                    setBackgroundColor(Color.LTGRAY)
+                }
+                setOnClickListener {
+                    if (selectedPhotoUris.isNotEmpty()) {
+                        togglePhotoSelection(value)
+                    } else {
+                        showPhoto(value)
+                    }
+                }
+                setOnLongClickListener {
+                    togglePhotoSelection(value)
+                    true
+                }
+            }
+            frame.addView(
+                image,
+                FrameLayout.LayoutParams(-1, -1)
+            )
+            if (isSelected) {
+                frame.foreground = ColorDrawable(0x55000000)
+                frame.addView(
+                    TextView(this).apply {
+                        text = "✓"
+                        textSize = 13f
+                        setTextColor(Color.WHITE)
+                        gravity = Gravity.CENTER
+                        background = GradientDrawable().apply {
+                            setColor(accent)
+                            shape = GradientDrawable.OVAL
+                        }
+                    },
+                    FrameLayout.LayoutParams(
+                        dp(22),
+                        dp(22),
+                        Gravity.TOP or Gravity.END
+                    ).apply {
+                        setMargins(0, dp(4), dp(4), 0)
+                    }
+                )
+            }
+            val gridParams = android.widget.GridLayout.LayoutParams()
+            gridParams.width = 0
+            gridParams.height = dp(125)
+            gridParams.columnSpec = android.widget.GridLayout.spec(
+                android.widget.GridLayout.UNDEFINED,
+                1f
+            )
+            gridParams.setMargins(dp(4), dp(4), dp(4), dp(4))
+            grid.addView(frame, gridParams)
+        }
+        target.addView(grid)
+    }
+
+    private fun openPhotoPicker() {
+        try {
+            externalFlowInProgress = true
+            @Suppress("DEPRECATION")
+            startActivityForResult(
+                Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "image/*"
+                    putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                },
+                PHOTO_PICK_REQUEST
+            )
+        } catch (_: Exception) {
+            externalFlowInProgress = false
+            Toast.makeText(
+                this,
+                "사진 선택 기능을 열 수 없습니다.",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
+    private fun publicDiaryDir(): File {
+        val docsDir =
+            Environment.getExternalStoragePublicDirectory(
+                Environment.DIRECTORY_DOCUMENTS
+            )
+        return File(docsDir, "DAYFLOW-Diary").apply {
+            if (!exists()) mkdirs()
+        }
+    }
+
+    private fun publicDiaryEntriesFile(): File {
+        return File(publicDiaryDir(), "entries.json")
+    }
+
+    private fun publicPhotoDir(): File {
+        val picturesDir =
+            Environment.getExternalStoragePublicDirectory(
+                Environment.DIRECTORY_PICTURES
+            )
+        return File(picturesDir, "DAYFLOW-Diary").apply {
+            if (!exists()) mkdirs()
+        }
+    }
+
+    private fun isImageFile(file: File): Boolean {
+        if (!file.isFile || file.length() <= 0L) return false
+        val name = file.name.lowercase(Locale.ROOT)
+        return name.endsWith(".jpg") ||
+            name.endsWith(".jpeg") ||
+            name.endsWith(".png") ||
+            name.endsWith(".webp") ||
+            name.endsWith(".gif")
+    }
+
+    private fun isZipUri(uri: Uri): Boolean {
+        return try {
+            contentResolver.openInputStream(uri)?.use { input ->
+                val head = ByteArray(2)
+                val read = input.read(head)
+                read == 2 && head[0] == 'P'.code.toByte() && head[1] == 'K'.code.toByte()
+            } ?: false
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun recoverEntriesFromDocumentUri(uri: Uri) {
+        try {
+            if (isZipUri(uri)) {
+                restoreDiaryBackup(uri)
+                return
+            }
+            val raw = contentResolver.openInputStream(uri)
+                ?.bufferedReader(Charsets.UTF_8)
+                ?.use { it.readText() }
+                ?: return
+            parseEntriesJson(normalizeEntriesJson(raw))
+            persistEntries()
+            loadPhotos()
+            showScreen()
+            Toast.makeText(
+                this,
+                "기존 일기 ${entries.size}개를 복원했습니다.",
+                Toast.LENGTH_SHORT
+            ).show()
+        } catch (_: Exception) {
+            Toast.makeText(
+                this,
+                "선택한 파일에서 일기를 불러오지 못했습니다.",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
+    @Deprecated("Deprecated in Android")
+    override fun onActivityResult(
+        requestCode: Int,
+        resultCode: Int,
+        data: Intent?
+    ) {
+        super.onActivityResult(requestCode, resultCode, data)
+        externalFlowInProgress = false
+        if (resultCode != RESULT_OK || data == null) return
+        when (requestCode) {
+            BACKUP_CREATE_REQUEST -> {
+                data.data?.let { createDiaryBackup(it) }
+                return
+            }
+            BACKUP_RESTORE_REQUEST -> {
+                data.data?.let { restoreDiaryBackup(it) }
+                return
+            }
+            REINSTALL_RECOVER_REQUEST -> {
+                data.data?.let { recoverEntriesFromDocumentUri(it) }
+                return
+            }
+            PHOTO_PICK_REQUEST -> Unit
+            else -> return
+        }
+
+        val picked = mutableListOf<Uri>()
+        data.clipData?.let { clip ->
+            for (i in 0 until clip.itemCount) {
+                picked.add(clip.getItemAt(i).uri)
+            }
+        }
+        if (picked.isEmpty()) {
+            data.data?.let { picked.add(it) }
+        }
+        var added = 0
+        val folder = publicPhotoDir()
+        picked.forEach { photoUri ->
+            try {
+                val extension = when (
+                    contentResolver.getType(photoUri)?.lowercase(Locale.ROOT)
+                ) {
+                    "image/png" -> ".png"
+                    "image/webp" -> ".webp"
+                    "image/gif" -> ".gif"
+                    else -> ".jpg"
+                }
+                val destination = File(
+                    folder,
+                    "photo_${System.currentTimeMillis()}_${Random.nextInt(100000)}$extension"
+                )
+                val copied = contentResolver.openInputStream(photoUri)?.use { input ->
+                    destination.outputStream().use { output ->
+                        input.copyTo(output)
+                    }
+                    true
+                } ?: false
+                if (copied && destination.exists() && destination.length() > 0L) {
+                    val saved = Uri.fromFile(destination).toString()
+                    if (!photoUris.contains(saved)) {
+                        photoUris.add(0, saved)
+                        added++
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
+        selectedPhotoUris.clear()
+        savePhotos()
+        showScreen()
+        Toast.makeText(
+            this,
+            "${added}장의 사진을 앱에 보관했습니다.",
+            Toast.LENGTH_SHORT
+        ).show()
+    }
+}
