@@ -118,7 +118,11 @@ class MainActivity : FragmentActivity() {
             loadPhotos()
         } catch (_: Throwable) {
         }
+        window.decorView.post {
+    if (!isFinishing && !isDestroyed && !isAuthenticated) {
         startAuthentication()
+    }
+        }
     }
     private fun showCrashReport(trace: String) {
         val layout = LinearLayout(this).apply {
@@ -343,9 +347,12 @@ class MainActivity : FragmentActivity() {
             }
         }
         return super.dispatchTouchEvent(event)
+    }private fun showScreen() {
+    if (!isAuthenticated) {
+        return
     }
-    private fun showScreen() {
-        drawerOpen = false
+
+    drawerOpen = false
         root = FrameLayout(this).apply {
             setBackgroundColor(pageBackground)
         }
