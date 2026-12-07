@@ -13,6 +13,63 @@ import android.graphics.Matrix
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
+    private fun publicDiaryDir(): File {
+        val docsDir =
+            Environment.getExternalStoragePublicDirectory(
+                Environment.DIRECTORY_DOCUMENTS
+            )
+        return File(docsDir, "DAYFLOW-Diary").apply {
+            if (!exists()) mkdirs()
+        }
+    }
+
+    private fun publicDiaryEntriesFile(): File {
+        return File(publicDiaryDir(), "entries.json")
+    }
+
+    private fun publicPhotoDir(): File {
+        val picturesDir =
+            Environment.getExternalStoragePublicDirectory(
+                Environment.DIRECTORY_PICTURES
+            )
+        return File(picturesDir, "DAYFLOW-Diary").apply {
+            if (!exists()) mkdirs()
+        }
+    }
+
+    private fun isImageFile(file: File): Boolean {
+        if (!file.isFile || file.length() <= 0L) return false
+        val name = file.name.lowercase(Locale.ROOT)
+        return name.endsWith(".jpg") ||
+            name.endsWith(".jpeg") ||
+            name.endsWith(".png") ||
+            name.endsWith(".webp") ||
+            name.endsWith(".gif")
+    }
+
+    private fun openPhotoPicker() {
+        try {
+            externalFlowInProgress = true
+            @Suppress("DEPRECATION")
+            startActivityForResult(
+                Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "image/*"
+                    putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                },
+                PHOTO_PICK_REQUEST
+            )
+        } catch (_: Exception) {
+            externalFlowInProgress = false
+            Toast.makeText(
+                this,
+                "사진 선택 기능을 열 수 없습니다.",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
 import android.location.Geocoder
 import android.location.Location
 import android.location.LocationListener
