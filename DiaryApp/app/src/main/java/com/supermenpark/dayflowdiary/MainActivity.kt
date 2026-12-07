@@ -1,4 +1,5 @@
 package com.supermenpark.dayflowdiary
+
 import android.Manifest
 import android.app.AlertDialog
 import android.app.DatePickerDialog
@@ -23,6 +24,7 @@ import android.os.Environment
 import android.os.Looper
 import android.provider.DocumentsContract
 import android.provider.MediaStore
+import android.provider.Settings
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.Gravity
@@ -48,18 +50,23 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 import kotlin.random.Random
+
 class MainActivity : FragmentActivity() {
+
     private val prefs by lazy {
         getSharedPreferences("my_diary", MODE_PRIVATE)
     }
+
     private val entries = mutableListOf<DiaryEntry>()
     private val photoUris = mutableListOf<String>()
     private val selectedPhotoUris = mutableSetOf<String>()
+
     private val PHOTO_PICK_REQUEST = 410
     private val BACKUP_CREATE_REQUEST = 610
     private val BACKUP_RESTORE_REQUEST = 611
     private val REINSTALL_RECOVER_REQUEST = 612
     private val LOCATION_PERMISSION_REQUEST = 720
+
     private lateinit var root: FrameLayout
     private lateinit var drawerPanel: LinearLayout
     private lateinit var scrim: View
@@ -69,6 +76,7 @@ class MainActivity : FragmentActivity() {
     private lateinit var bodyInput: EditText
     private lateinit var dateText: TextView
     private lateinit var diaryWeatherText: TextView
+
     private var weatherLocationListener: LocationListener? = null
     private var selectedId: Long? = null
     private var selectedMood: String = "차분함"
@@ -77,10 +85,14 @@ class MainActivity : FragmentActivity() {
     private var drawerOpen = false
     private var touchStartX = 0f
     private var touchStartY = 0f
+
     private var isAuthenticated = false
-    private var needsReinstallRecoveryPrompt = false
-    private lateinit var biometricExecutor: Executor
+    private var authInProgress = false
+    private var waitingAllFilesGrant = false
+
+    private var biometricExecutor: Executor? = null
     private var biometricPrompt: BiometricPrompt? = null
+
     private val moodOptions = listOf("차분함", "좋음", "설렘", "피곤함", "감사")
     private val paper = Color.rgb(255, 253, 246)
     private val pageBackground = Color.rgb(244, 240, 229)
@@ -88,6 +100,7 @@ class MainActivity : FragmentActivity() {
     private val accent = Color.rgb(105, 101, 72)
     private val drawerColor = Color.rgb(62, 59, 47)
     private val drawerWidth = 270
+
     data class DiaryEntry(
         val id: Long,
         val date: String,
@@ -95,14 +108,17 @@ class MainActivity : FragmentActivity() {
         val body: String,
         val mood: String = "차분함"
     )
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
         val crashPrefs = getSharedPreferences("crash_log", MODE_PRIVATE)
         val savedCrash = crashPrefs.getString("trace", null)
         if (!savedCrash.isNullOrBlank()) {
             showCrashReport(savedCrash)
             return
         }
+
         val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
             try {
@@ -113,17 +129,27 @@ class MainActivity : FragmentActivity() {
             }
             previousHandler?.uncaughtException(thread, error)
         }
+
+        // 인증 전에는 일기 내용이 보이지 않도록 빈 배경만 먼저 보여줍니다.
+        setContentView(
+            FrameLayout(this).apply {
+                setBackgroundColor(pageBackground)
+            }
+        )
+
         try {
             loadEntries()
             loadPhotos()
         } catch (_: Throwable) {
         }
+
         window.decorView.post {
-    if (!isFinishing && !isDestroyed && !isAuthenticated) {
-        startAuthentication()
-    }
+            if (!isFinishing && !isDestroyed && !isAuthenticated) {
+                startAuthentication()
+            }
         }
     }
+
     private fun showCrashReport(trace: String) {
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -161,6 +187,7 @@ class MainActivity : FragmentActivity() {
         layout.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(layout)
     }
+
     private fun showErrorScreen(message: String) {
         setContentView(
             TextView(this).apply {
@@ -173,7 +200,8 @@ class MainActivity : FragmentActivity() {
             }
         )
     }
-    private fun showLockScreen(message: String) {
+
+    private fun showLockScreen(message: String, allowCredential: Boolean = false) {
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -209,11 +237,28 @@ class MainActivity : FragmentActivity() {
             },
             LinearLayout.LayoutParams(-1, dp(52))
         )
+        // 지문 등록이 안 된 기기에서만 화면 잠금(PIN/패턴)으로 열 수 있게 합니다.
+        if (allowCredential) {
+            layout.addView(
+                Button(this).apply {
+                    text = "화면 잠금(PIN·패턴)으로 열기"
+                    isAllCaps = false
+                    setTextColor(ink)
+                    background = softSilver(10)
+                    setOnClickListener { startCredentialAuthentication() }
+                },
+                LinearLayout.LayoutParams(-1, dp(52)).apply {
+                    setMargins(0, dp(12), 0, 0)
+                }
+            )
+        }
         setContentView(layout)
     }
+
     private fun openApp() {
         if (isAuthenticated) return
         isAuthenticated = true
+        authInProgress = false
         try {
             showScreen()
         } catch (e: Throwable) {
@@ -223,56 +268,111 @@ class MainActivity : FragmentActivity() {
             )
             return
         }
-        if (needsReinstallRecoveryPrompt) {
-            needsReinstallRecoveryPrompt = false
-            try {
-                promptReinstallRecovery()
-            } catch (_: Throwable) {
-            }
+        // 권한 요청이 떠 있으면 결과를 받은 뒤에 복원을 시도합니다.
+        val waitingPermission = try {
+            ensureRuntimePermissions()
+        } catch (_: Throwable) {
+            false
+        }
+        if (!waitingPermission) {
+            window.decorView.post { startAutoRecovery(false) }
         }
     }
-    // 지문 인증만 허용합니다. PIN·패턴 인증으로 우회하지 않습니다.
+
+    // ───────── 지문 인증 ─────────
+
     private fun startAuthentication() {
-        if (isAuthenticated) return
+        if (isAuthenticated || authInProgress) return
         try {
-            val biometricManager = BiometricManager.from(this)
-            val availability = biometricManager.canAuthenticate(
+            val manager = BiometricManager.from(this)
+            val strong = manager.canAuthenticate(
                 BiometricManager.Authenticators.BIOMETRIC_STRONG
             )
-            if (availability != BiometricManager.BIOMETRIC_SUCCESS) {
-                val message = when (availability) {
-                    BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE ->
-                        "이 기기는 생체 인증을 지원하지 않습니다."
-                    BiometricManager.BIOMETRIC_ERROR_HW_UNAVAILABLE ->
-                        "생체 인증 장치를 사용할 수 없습니다.\n잠시 후 다시 시도해 주세요."
-                    BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED ->
-                        "등록된 지문 또는 생체 정보가 없습니다.\n휴대전화 설정에서 생체 정보를 먼저 등록해 주세요."
-                    BiometricManager.BIOMETRIC_ERROR_SECURITY_UPDATE_REQUIRED ->
-                        "보안 업데이트가 필요합니다."
-                    BiometricManager.BIOMETRIC_ERROR_UNSUPPORTED ->
-                        "이 기기에서는 지원되는 생체 인증을 사용할 수 없습니다."
-                    else ->
-                        "생체 인증을 사용할 수 없습니다.\n휴대전화 설정을 확인해 주세요."
-                }
-                showLockScreen(message)
+            if (strong == BiometricManager.BIOMETRIC_SUCCESS) {
+                authenticateWithBiometricPrompt(
+                    BiometricManager.Authenticators.BIOMETRIC_STRONG,
+                    false
+                )
                 return
             }
-            authenticateWithBiometricPrompt()
+            // 일부 기기는 지문을 STRONG이 아닌 WEAK 등급으로 분류합니다.
+            val weak = manager.canAuthenticate(
+                BiometricManager.Authenticators.BIOMETRIC_WEAK
+            )
+            if (weak == BiometricManager.BIOMETRIC_SUCCESS) {
+                authenticateWithBiometricPrompt(
+                    BiometricManager.Authenticators.BIOMETRIC_WEAK,
+                    false
+                )
+                return
+            }
+            val message = when (weak) {
+                BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE ->
+                    "이 기기는 생체 인증을 지원하지 않습니다."
+                BiometricManager.BIOMETRIC_ERROR_HW_UNAVAILABLE ->
+                    "생체 인증 장치를 사용할 수 없습니다.\n잠시 후 다시 시도해 주세요."
+                BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED ->
+                    "등록된 지문 또는 생체 정보가 없습니다.\n휴대전화 설정에서 지문을 먼저 등록해 주세요."
+                BiometricManager.BIOMETRIC_ERROR_SECURITY_UPDATE_REQUIRED ->
+                    "보안 업데이트가 필요합니다."
+                BiometricManager.BIOMETRIC_ERROR_UNSUPPORTED ->
+                    "이 기기에서는 지원되는 생체 인증을 사용할 수 없습니다."
+                else ->
+                    "생체 인증을 사용할 수 없습니다.\n휴대전화 설정을 확인해 주세요."
+            }
+            val biometricMissing =
+                weak == BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE ||
+                    weak == BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED ||
+                    weak == BiometricManager.BIOMETRIC_ERROR_UNSUPPORTED
+            showLockScreen(message, biometricMissing && canUseDeviceCredential())
         } catch (e: Throwable) {
             showLockScreen(
                 "생체 인증을 시작하지 못했습니다.\n${e.javaClass.simpleName}"
             )
         }
     }
-    private fun authenticateWithBiometricPrompt() {
-        biometricExecutor = ContextCompat.getMainExecutor(this)
+
+    private fun canUseDeviceCredential(): Boolean {
+        return try {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+                BiometricManager.from(this).canAuthenticate(
+                    BiometricManager.Authenticators.DEVICE_CREDENTIAL
+                ) == BiometricManager.BIOMETRIC_SUCCESS
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun startCredentialAuthentication() {
+        if (isAuthenticated || authInProgress) return
+        try {
+            authenticateWithBiometricPrompt(
+                BiometricManager.Authenticators.DEVICE_CREDENTIAL,
+                true
+            )
+        } catch (e: Throwable) {
+            showLockScreen(
+                "인증을 시작하지 못했습니다.\n${e.javaClass.simpleName}"
+            )
+        }
+    }
+
+    private fun authenticateWithBiometricPrompt(
+        authenticators: Int,
+        useCredential: Boolean
+    ) {
+        val executor = ContextCompat.getMainExecutor(this)
+        biometricExecutor = executor
+
         val callback = object : BiometricPrompt.AuthenticationCallback() {
             override fun onAuthenticationSucceeded(
                 result: BiometricPrompt.AuthenticationResult
             ) {
                 super.onAuthenticationSucceeded(result)
+                authInProgress = false
                 openApp()
             }
+
             override fun onAuthenticationFailed() {
                 super.onAuthenticationFailed()
                 Toast.makeText(
@@ -281,11 +381,14 @@ class MainActivity : FragmentActivity() {
                     Toast.LENGTH_SHORT
                 ).show()
             }
+
             override fun onAuthenticationError(
                 errorCode: Int,
                 errString: CharSequence
             ) {
                 super.onAuthenticationError(errorCode, errString)
+                authInProgress = false
+                if (isAuthenticated || isFinishing || isDestroyed) return
                 showLockScreen(
                     when (errorCode) {
                         BiometricPrompt.ERROR_CANCELED,
@@ -302,27 +405,58 @@ class MainActivity : FragmentActivity() {
                 )
             }
         }
-        biometricPrompt = BiometricPrompt(
-            this,
-            biometricExecutor,
-            callback
-        )
-        val promptInfo = BiometricPrompt.PromptInfo.Builder()
+
+        val builder = BiometricPrompt.PromptInfo.Builder()
             .setTitle("DAYFLOW Diary 잠금")
-            .setSubtitle("등록된 지문으로 인증해 주세요.")
-            .setDescription("본인 확인 후 일기장을 열 수 있습니다.")
-            .setAllowedAuthenticators(
-                BiometricManager.Authenticators.BIOMETRIC_STRONG
-            )
-            .setNegativeButtonText("취소")
-            .build()
-        biometricPrompt?.authenticate(promptInfo)
+            .setAllowedAuthenticators(authenticators)
+
+        if (useCredential) {
+            // 화면 잠금 인증에는 취소 버튼 문구를 넣으면 오류가 납니다.
+            builder.setSubtitle("휴대전화 화면 잠금으로 인증해 주세요.")
+        } else {
+            builder.setSubtitle("등록된 지문으로 인증해 주세요.")
+                .setDescription("본인 확인 후 일기장을 열 수 있습니다.")
+                .setNegativeButtonText("취소")
+        }
+
+        val promptInfo = builder.build()
+        val prompt = BiometricPrompt(this, executor, callback)
+        biometricPrompt = prompt
+        authInProgress = true
+        try {
+            prompt.authenticate(promptInfo)
+        } catch (e: Throwable) {
+            authInProgress = false
+            throw e
+        }
     }
+
+    override fun onResume() {
+        super.onResume()
+        if (waitingAllFilesGrant && isAuthenticated) {
+            waitingAllFilesGrant = false
+            try {
+                if (hasAllFilesAccess()) {
+                    if (!autoRecover()) {
+                        Toast.makeText(
+                            this,
+                            "자동으로 찾은 이전 기록이 없습니다.\n백업 파일을 직접 선택해 주세요.",
+                            Toast.LENGTH_LONG
+                        ).show()
+                        openRecoveryFilePicker()
+                    }
+                }
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
     override fun onDestroy() {
         removeWeatherLocationUpdates()
         biometricPrompt = null
         super.onDestroy()
     }
+
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         if (!isAuthenticated) return super.dispatchTouchEvent(event)
         when (event.action) {
@@ -347,12 +481,197 @@ class MainActivity : FragmentActivity() {
             }
         }
         return super.dispatchTouchEvent(event)
-    }private fun showScreen() {
-    if (!isAuthenticated) {
-        return
     }
 
-    drawerOpen = false
+    // ───────── 권한 / 재설치 자동 복원 ─────────
+
+    private fun hasAllFilesAccess(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            Environment.isExternalStorageManager()
+        } else {
+            true
+        }
+    }
+
+    // 위치 + (안드로이드 10 이하) 저장소 권한을 한 번에 요청합니다.
+    private fun ensureRuntimePermissions(): Boolean {
+        val needed = mutableListOf<String>()
+        if (!hasLocationPermission()) {
+            needed.add(Manifest.permission.ACCESS_COARSE_LOCATION)
+            needed.add(Manifest.permission.ACCESS_FINE_LOCATION)
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            listOf(
+                Manifest.permission.READ_EXTERNAL_STORAGE,
+                Manifest.permission.WRITE_EXTERNAL_STORAGE
+            ).forEach {
+                if (checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED) {
+                    needed.add(it)
+                }
+            }
+        }
+        if (needed.isEmpty()) return false
+        requestPermissions(needed.toTypedArray(), LOCATION_PERMISSION_REQUEST)
+        return true
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != LOCATION_PERMISSION_REQUEST) return
+        if (!isAuthenticated) return
+        try {
+            refreshLocationWeather()
+        } catch (_: Throwable) {
+        }
+        startAutoRecovery(false)
+    }
+
+    private fun normalizeEntriesJson(raw: String): String {
+        val trimmed = raw.trim()
+        return if (trimmed.startsWith("{")) {
+            JSONObject(trimmed).optJSONArray("entries")?.toString() ?: "[]"
+        } else {
+            trimmed
+        }
+    }
+
+    // 기기에 남아 있는 이전 일기/사진을 자동으로 찾아 복원합니다.
+    private fun autoRecover(): Boolean {
+        var recovered = false
+        if (entries.isEmpty()) {
+            val raw = readEntriesFromPublicStorage()
+            if (!raw.isNullOrBlank()) {
+                try {
+                    parseEntriesJson(normalizeEntriesJson(raw))
+                    if (entries.isNotEmpty()) {
+                        persistEntries()
+                        recovered = true
+                    }
+                } catch (_: Exception) {
+                    entries.clear()
+                }
+            }
+        }
+        val before = photoUris.size
+        try {
+            loadPhotos()
+        } catch (_: Exception) {
+        }
+        if (photoUris.size > before) recovered = true
+
+        if (recovered) {
+            showScreen()
+            Toast.makeText(
+                this,
+                "이전 일기 ${entries.size}개와 사진 ${photoUris.size}장을 복원했습니다.",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+        return recovered
+    }
+
+    private fun startAutoRecovery(force: Boolean) {
+        try {
+            if (autoRecover()) return
+            if (!force) {
+                if (entries.isNotEmpty()) return
+                if (prefs.getBoolean("recovery_prompt_done", false)) return
+            }
+            showRecoveryChoiceDialog()
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun showRecoveryChoiceDialog() {
+        prefs.edit().putBoolean("recovery_prompt_done", true).apply()
+        val needAllFiles = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+            !Environment.isExternalStorageManager()
+        val builder = AlertDialog.Builder(this)
+            .setTitle("이전 일기 가져오기")
+        if (needAllFiles) {
+            builder
+                .setMessage(
+                    "앱을 다시 설치하셨다면 이전 일기와 사진을 자동으로 찾아올 수 있어요.\n\n" +
+                        "다음 화면에서 'DAYFLOW Diary'의 파일 접근을 허용하고 돌아오면 바로 복원됩니다."
+                )
+                .setPositiveButton("자동으로 찾기") { _, _ -> openAllFilesSettings() }
+                .setNeutralButton("파일 직접 선택") { _, _ -> openRecoveryFilePicker() }
+        } else {
+            builder
+                .setMessage(
+                    "자동으로 찾을 수 있는 이전 기록이 없습니다.\n" +
+                        "백업 파일(ZIP 또는 JSON)이 있다면 직접 선택해 불러올 수 있어요."
+                )
+                .setPositiveButton("파일 선택") { _, _ -> openRecoveryFilePicker() }
+        }
+        builder.setNegativeButton("나중에", null).show()
+    }
+
+    private fun openAllFilesSettings() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        waitingAllFilesGrant = true
+        try {
+            startActivity(
+                Intent(
+                    Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                    Uri.parse("package:$packageName")
+                )
+            )
+        } catch (_: Exception) {
+            try {
+                startActivity(
+                    Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
+                )
+            } catch (_: Exception) {
+                waitingAllFilesGrant = false
+                Toast.makeText(
+                    this,
+                    "설정 화면을 열 수 없습니다. 파일 직접 선택을 이용해 주세요.",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
+
+    private fun openRecoveryFilePicker() {
+        try {
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "*/*"
+                putExtra(
+                    Intent.EXTRA_MIME_TYPES,
+                    arrayOf("application/json", "text/plain", "application/zip")
+                )
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    val initialUri = Uri.parse(
+                        "content://com.android.externalstorage.documents/document/primary%3ADocuments%2FDAYFLOW-Diary"
+                    )
+                    putExtra(DocumentsContract.EXTRA_INITIAL_URI, initialUri)
+                }
+            }
+            @Suppress("DEPRECATION")
+            startActivityForResult(intent, REINSTALL_RECOVER_REQUEST)
+        } catch (_: Exception) {
+            Toast.makeText(
+                this,
+                "파일 선택 기능을 열 수 없습니다.",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
+    // ───────── 화면 구성 ─────────
+
+    private fun showScreen() {
+        if (!isAuthenticated) {
+            return
+        }
+
+        drawerOpen = false
         root = FrameLayout(this).apply {
             setBackgroundColor(pageBackground)
         }
@@ -361,6 +680,7 @@ class MainActivity : FragmentActivity() {
             setBackgroundColor(pageBackground)
         }
         root.addView(app, FrameLayout.LayoutParams(-1, -1))
+
         val banner = FrameLayout(this).apply {
             background = rounded(Color.rgb(115, 125, 104), 14)
             clipToOutline = true
@@ -403,6 +723,7 @@ class MainActivity : FragmentActivity() {
             }
         )
         loadDailyBanner(bannerImage)
+
         val menu = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -437,6 +758,7 @@ class MainActivity : FragmentActivity() {
                 )
             }
         app.addView(menu)
+
         val scroll = ScrollView(this)
         content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -445,6 +767,7 @@ class MainActivity : FragmentActivity() {
         scroll.addView(content)
         app.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
+
         when (currentMode) {
             0 -> buildDiary(content)
             1 -> buildMemoCollection(content, false)
@@ -453,6 +776,7 @@ class MainActivity : FragmentActivity() {
         }
         buildDrawer()
     }
+
     private fun dailyBannerQuote(): String {
         val quotes = listOf(
             "오늘도 충분히 잘하고 있어.",
@@ -486,6 +810,7 @@ class MainActivity : FragmentActivity() {
         }
         return quotes[index]
     }
+
     private fun loadDailyBanner(target: ImageView) {
         val urls = listOf(
             "https://images.unsplash.com/photo-1501785888041-af3ef285b470?w=1200&auto=format&fit=crop",
@@ -533,6 +858,7 @@ class MainActivity : FragmentActivity() {
             }
         }.start()
     }
+
     private fun buildDrawer() {
         scrim = View(this).apply {
             setBackgroundColor(Color.BLACK)
@@ -541,6 +867,7 @@ class MainActivity : FragmentActivity() {
             setOnClickListener { closeDrawer() }
         }
         root.addView(scrim, FrameLayout.LayoutParams(-1, -1))
+
         drawerPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(35), dp(20), dp(20))
@@ -552,6 +879,7 @@ class MainActivity : FragmentActivity() {
             FrameLayout.LayoutParams(dp(drawerWidth), -1, Gravity.START)
         )
         drawerPanel.translationX = -dp(drawerWidth).toFloat()
+
         drawerPanel.addView(
             TextView(this).apply {
                 text = "DAYFLOW\nDiary"
@@ -568,10 +896,12 @@ class MainActivity : FragmentActivity() {
             },
             LinearLayout.LayoutParams(-1, dp(1))
         )
+
         addDrawerItem("⌂", "일기 쓰기", 0)
         addDrawerItem("▤", "세로 메모지", 1)
         addDrawerItem("▧", "포스트잇 모아보기", 2)
         addDrawerItem("▣", "사진첩", 3)
+
         drawerPanel.addView(
             TextView(this).apply {
                 text = "⇅    데이터 백업 · 복원"
@@ -623,6 +953,7 @@ class MainActivity : FragmentActivity() {
                 setPadding(0, dp(20), 0, dp(20))
             }
         )
+
         menuHandle = TextView(this).apply {
             text = "›"
             textSize = 27f
@@ -643,6 +974,7 @@ class MainActivity : FragmentActivity() {
             )
         )
     }
+
     private fun addDrawerItem(icon: String, name: String, mode: Int) {
         drawerPanel.addView(
             TextView(this).apply {
@@ -670,6 +1002,7 @@ class MainActivity : FragmentActivity() {
             }
         )
     }
+
     private fun openDrawer() {
         if (drawerOpen) return
         drawerOpen = true
@@ -682,6 +1015,7 @@ class MainActivity : FragmentActivity() {
             .setDuration(240)
             .start()
     }
+
     private fun closeDrawer() {
         if (!drawerOpen) return
         drawerOpen = false
@@ -702,6 +1036,7 @@ class MainActivity : FragmentActivity() {
             }
             .start()
     }
+
     private fun formatDateWithWeekday(rawDate: String): String {
         return try {
             val parser = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
@@ -712,9 +1047,11 @@ class MainActivity : FragmentActivity() {
             rawDate
         }
     }
+
     private fun extractRawDate(displayDate: String): String {
         return displayDate.substringBefore(" ").trim()
     }
+
     private fun openDatePickerForDiary() {
         val cal = Calendar.getInstance()
         val parts = extractRawDate(dateText.text.toString()).split("-")
@@ -739,6 +1076,7 @@ class MainActivity : FragmentActivity() {
             cal.get(Calendar.DAY_OF_MONTH)
         ).show()
     }
+
     private fun confirmDeleteDiary(entryId: Long) {
         AlertDialog.Builder(this)
             .setTitle("일기 삭제")
@@ -754,16 +1092,20 @@ class MainActivity : FragmentActivity() {
             }
             .show()
     }
+
     private fun buildDiary(target: LinearLayout, entry: DiaryEntry? = null) {
         target.removeAllViews()
         selectedId = entry?.id
         selectedMood = entry?.mood?.ifBlank { "차분함" } ?: "차분함"
-        val sheet = LinearLayout(this).apply {            orientation = LinearLayout.VERTICAL
+
+        val sheet = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
             setPadding(dp(23), dp(25), dp(23), dp(25))
             background = rounded(paper, 8)
             elevation = dp(3).toFloat()
         }
         target.addView(sheet, LinearLayout.LayoutParams(-1, -2))
+
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -787,6 +1129,7 @@ class MainActivity : FragmentActivity() {
         header.addView(diaryWeatherText)
         sheet.addView(header)
         refreshLocationWeather()
+
         dateText = TextView(this).apply {
             text = formatDateWithWeekday(entry?.date ?: today())
             textSize = 14f
@@ -795,6 +1138,7 @@ class MainActivity : FragmentActivity() {
             setOnClickListener { openDatePickerForDiary() }
         }
         sheet.addView(dateText)
+
         val moodRow = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
             setPadding(0, 0, 0, dp(14))
@@ -841,6 +1185,7 @@ class MainActivity : FragmentActivity() {
         }
         moodRow.addView(moodContainer)
         sheet.addView(moodRow)
+
         sheet.addView(
             TextView(this).apply {
                 text = diaryStreakMessage()
@@ -849,6 +1194,7 @@ class MainActivity : FragmentActivity() {
                 setPadding(0, 0, 0, dp(14))
             }
         )
+
         titleInput = EditText(this).apply {
             hint = "오늘의 제목을 적어보세요"
             setText(entry?.title ?: "")
@@ -867,6 +1213,7 @@ class MainActivity : FragmentActivity() {
             },
             LinearLayout.LayoutParams(-1, dp(1))
         )
+
         bodyInput = EditText(this).apply {
             hint = "오늘 있었던 일들을 자유롭게 적어보세요.\n\n기억하고 싶은 순간도 좋고,\n마음속에 담아둔 이야기도 좋습니다.\n\n이곳은 나만의 작은 기록 공간입니다."
             setText(entry?.body ?: "")
@@ -880,6 +1227,7 @@ class MainActivity : FragmentActivity() {
             setLineSpacing(dp(5).toFloat(), 1f)
         }
         sheet.addView(bodyInput)
+
         sheet.addView(
             Button(this).apply {
                 text = "기록 저장하기"
@@ -892,6 +1240,7 @@ class MainActivity : FragmentActivity() {
             },
             LinearLayout.LayoutParams(-1, dp(52))
         )
+
         if (entry != null) {
             sheet.addView(
                 TextView(this).apply {
@@ -904,6 +1253,7 @@ class MainActivity : FragmentActivity() {
                 }
             )
         }
+
         target.addView(
             TextView(this).apply {
                 text = "+ 새 일기 쓰기"
@@ -915,6 +1265,7 @@ class MainActivity : FragmentActivity() {
             }
         )
     }
+
     private fun saveDiary() {
         val title = titleInput.text.toString().trim()
         val body = bodyInput.text.toString().trim()
@@ -947,6 +1298,7 @@ class MainActivity : FragmentActivity() {
         ).show()
         showScreen()
     }
+
     private fun togglePhotoSelection(value: String) {
         if (selectedPhotoUris.contains(value)) {
             selectedPhotoUris.remove(value)
@@ -955,6 +1307,7 @@ class MainActivity : FragmentActivity() {
         }
         showScreen()
     }
+
     private fun deleteStoredPhoto(value: String) {
         try {
             val uri = Uri.parse(value)
@@ -967,6 +1320,7 @@ class MainActivity : FragmentActivity() {
         } catch (_: Exception) {
         }
     }
+
     private fun loadCorrectedPhoto(
         value: String,
         maxSide: Int
@@ -1021,6 +1375,7 @@ class MainActivity : FragmentActivity() {
         if (rotated !== bitmap) bitmap.recycle()
         return rotated
     }
+
     private fun showPhoto(value: String) {
         val image = ImageView(this).apply {
             setImageBitmap(loadCorrectedPhoto(value, 1800))
@@ -1046,6 +1401,7 @@ class MainActivity : FragmentActivity() {
             }
             .show()
     }
+
     private fun loadPhotos() {
         photoUris.clear()
         try {
@@ -1078,6 +1434,7 @@ class MainActivity : FragmentActivity() {
         }
         savePhotos()
     }
+
     private fun savePhotos() {
         val array = JSONArray()
         photoUris.forEach { array.put(it) }
@@ -1085,6 +1442,7 @@ class MainActivity : FragmentActivity() {
             .putString("photos", array.toString())
             .apply()
     }
+
     private fun parseEntriesJson(raw: String) {
         entries.clear()
         val data = JSONArray(raw)
@@ -1102,6 +1460,7 @@ class MainActivity : FragmentActivity() {
         }
         entries.sortByDescending { it.id }
     }
+
     private fun writeEntriesToPublicStorage(jsonStr: String) {
         try {
             val targetFile = publicDiaryEntriesFile()
@@ -1149,11 +1508,19 @@ class MainActivity : FragmentActivity() {
             }
         }
     }
+
     private fun readEntriesFromPublicStorage(): String? {
         try {
             val backupFile = publicDiaryEntriesFile()
             if (backupFile.exists() && backupFile.canRead() && backupFile.length() > 0L) {
                 return backupFile.readText(Charsets.UTF_8)
+            }
+        } catch (_: Exception) {
+        }
+        try {
+            val altFile = File(publicDiaryDir(), "entries_backup.json")
+            if (altFile.exists() && altFile.canRead() && altFile.length() > 0L) {
+                return altFile.readText(Charsets.UTF_8)
             }
         } catch (_: Exception) {
         }
@@ -1186,6 +1553,7 @@ class MainActivity : FragmentActivity() {
         }
         return null
     }
+
     private fun loadEntries() {
         entries.clear()
         try {
@@ -1198,23 +1566,19 @@ class MainActivity : FragmentActivity() {
             val publicRaw = readEntriesFromPublicStorage()
             if (!publicRaw.isNullOrBlank()) {
                 try {
-                    parseEntriesJson(publicRaw)
+                    parseEntriesJson(normalizeEntriesJson(publicRaw))
                     if (entries.isNotEmpty()) {
                         persistEntries()
-                        return
                     }
                 } catch (_: Exception) {
+                    entries.clear()
                 }
-            }
-            val legacyFile = publicDiaryEntriesFile()
-            val hasOldFolder = publicDiaryDir().exists() || legacyFile.exists()
-            if (hasOldFolder) {
-                needsReinstallRecoveryPrompt = true
             }
         } else {
             persistEntries()
         }
     }
+
     private fun persistEntries() {
         val data = JSONArray()
         entries.forEach { item ->
@@ -1234,6 +1598,7 @@ class MainActivity : FragmentActivity() {
             .apply()
         writeEntriesToPublicStorage(jsonStr)
     }
+
     private fun hasLocationPermission(): Boolean {
         val coarse = checkSelfPermission(
             Manifest.permission.ACCESS_COARSE_LOCATION
@@ -1243,17 +1608,11 @@ class MainActivity : FragmentActivity() {
         ) == PackageManager.PERMISSION_GRANTED
         return coarse || fine
     }
+
     private fun refreshLocationWeather() {
         if (!::diaryWeatherText.isInitialized) return
         if (!hasLocationPermission()) {
             diaryWeatherText.text = "📍 위치 권한을 허용해 주세요"
-            requestPermissions(
-                arrayOf(
-                    Manifest.permission.ACCESS_COARSE_LOCATION,
-                    Manifest.permission.ACCESS_FINE_LOCATION
-                ),
-                LOCATION_PERMISSION_REQUEST
-            )
             return
         }
         diaryWeatherText.text = "📍 지역 확인 중 · 날씨 확인 중"
@@ -1280,8 +1639,8 @@ class MainActivity : FragmentActivity() {
                 if (previous != null) {
                     loadWeatherAndAddress(previous)
                 }
-                requestFreshLocation(manager)
                 runOnUiThread {
+                    requestFreshLocation(manager)
                     if (!isFinishing && !isDestroyed &&
                         ::diaryWeatherText.isInitialized &&
                         previous == null
@@ -1301,6 +1660,7 @@ class MainActivity : FragmentActivity() {
             }
         }.start()
     }
+
     private fun requestFreshLocation(manager: LocationManager) {
         try {
             if (!hasLocationPermission()) return
@@ -1322,6 +1682,7 @@ class MainActivity : FragmentActivity() {
                     weatherLocationListener = null
                     loadWeatherAndAddress(location)
                 }
+
                 @Deprecated("Deprecated")
                 override fun onStatusChanged(
                     provider: String?,
@@ -1329,8 +1690,10 @@ class MainActivity : FragmentActivity() {
                     extras: Bundle?
                 ) {
                 }
+
                 override fun onProviderEnabled(provider: String) {
                 }
+
                 override fun onProviderDisabled(provider: String) {
                 }
             }
@@ -1346,6 +1709,7 @@ class MainActivity : FragmentActivity() {
         } catch (_: Exception) {
         }
     }
+
     private fun removeWeatherLocationUpdates() {
         try {
             val listener = weatherLocationListener ?: return
@@ -1357,6 +1721,7 @@ class MainActivity : FragmentActivity() {
             weatherLocationListener = null
         }
     }
+
     private fun loadWeatherAndAddress(location: Location) {
         Thread {
             var area = "현재 위치"
@@ -1435,15 +1800,18 @@ class MainActivity : FragmentActivity() {
             }
         }.start()
     }
+
     private fun dp(value: Int): Int {
         return (value * resources.displayMetrics.density).toInt()
     }
+
     private fun rounded(color: Int, radiusDp: Int): GradientDrawable {
         return GradientDrawable().apply {
             setColor(color)
             cornerRadius = dp(radiusDp).toFloat()
         }
     }
+
     private fun metallicOlive(radiusDp: Int): GradientDrawable {
         return GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
@@ -1455,6 +1823,7 @@ class MainActivity : FragmentActivity() {
             cornerRadius = dp(radiusDp).toFloat()
         }
     }
+
     private fun softSilver(radiusDp: Int): GradientDrawable {
         return GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
@@ -1466,9 +1835,11 @@ class MainActivity : FragmentActivity() {
             cornerRadius = dp(radiusDp).toFloat()
         }
     }
+
     private fun today(): String {
         return SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
     }
+
     private fun diaryStreakMessage(): String {
         return if (entries.isEmpty()) {
             "오늘 첫 일기를 남겨보세요."
@@ -1476,42 +1847,45 @@ class MainActivity : FragmentActivity() {
             "총 ${entries.size}개의 기록이 쌓였어요."
         }
     }
-    
-private fun showBackupRestoreDialog() {
-    AlertDialog.Builder(this)
-        .setTitle("데이터 백업 · 복원")
-        .setItems(
-            arrayOf(
-                "백업 파일 내보내기 (ZIP)",
-                "백업 파일 가져오기 (ZIP)"
-            )
-        ) { _, which ->
-            when (which) {
-                0 -> {
-                    val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
-                        addCategory(Intent.CATEGORY_OPENABLE)
-                        type = "application/zip"
-                        putExtra(
-                            Intent.EXTRA_TITLE,
-                            "dayflow_diary_backup_${today()}.zip"
-                        )
-                    }
-                    @Suppress("DEPRECATION")
-                    startActivityForResult(intent, BACKUP_CREATE_REQUEST)
-                }
 
-                1 -> {
-                    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                        addCategory(Intent.CATEGORY_OPENABLE)
-                        type = "application/zip"
+    private fun showBackupRestoreDialog() {
+        AlertDialog.Builder(this)
+            .setTitle("데이터 백업 · 복원")
+            .setItems(
+                arrayOf(
+                    "백업 파일 내보내기 (ZIP)",
+                    "백업 파일 가져오기 (ZIP)",
+                    "이전 일기 자동으로 찾기"
+                )
+            ) { _, which ->
+                when (which) {
+                    0 -> {
+                        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = "application/zip"
+                            putExtra(
+                                Intent.EXTRA_TITLE,
+                                "dayflow_diary_backup_${today()}.zip"
+                            )
+                        }
+                        @Suppress("DEPRECATION")
+                        startActivityForResult(intent, BACKUP_CREATE_REQUEST)
                     }
-                    @Suppress("DEPRECATION")
-                    startActivityForResult(intent, BACKUP_RESTORE_REQUEST)
+
+                    1 -> {
+                        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = "application/zip"
+                        }
+                        @Suppress("DEPRECATION")
+                        startActivityForResult(intent, BACKUP_RESTORE_REQUEST)
+                    }
+
+                    2 -> startAutoRecovery(true)
                 }
             }
-        }
-        .show()
-}
+            .show()
+    }
 
     private fun createDiaryBackup(uri: Uri) {
         try {
@@ -1534,6 +1908,7 @@ private fun showBackupRestoreDialog() {
                     zip.putNextEntry(ZipEntry("backup.json"))
                     zip.write(backupJson.toString().toByteArray(Charsets.UTF_8))
                     zip.closeEntry()
+
                     val photoFolder = publicPhotoDir()
                     if (photoFolder.exists()) {
                         photoFolder.listFiles()?.forEach { file ->
@@ -1559,6 +1934,7 @@ private fun showBackupRestoreDialog() {
             ).show()
         }
     }
+
     private fun restoreDiaryBackup(uri: Uri) {
         try {
             val photoFolder = publicPhotoDir()
@@ -1572,11 +1948,14 @@ private fun showBackupRestoreDialog() {
                                 restoredJson =
                                     zip.bufferedReader(Charsets.UTF_8).readText()
                             } else if (entry.name.startsWith("photos/")) {
+                                // 경로 조작을 막기 위해 파일 이름만 사용합니다.
                                 val fileName =
-                                    entry.name.removePrefix("photos/")
-                                val dest = File(photoFolder, fileName)
-                                dest.outputStream().use { out ->
-                                    zip.copyTo(out)
+                                    File(entry.name.removePrefix("photos/")).name
+                                if (fileName.isNotBlank()) {
+                                    val dest = File(photoFolder, fileName)
+                                    dest.outputStream().use { out ->
+                                        zip.copyTo(out)
+                                    }
                                 }
                             }
                         }
@@ -1585,7 +1964,14 @@ private fun showBackupRestoreDialog() {
                     }
                 }
             }
-            val jsonStr = restoredJson ?: return
+            val jsonStr = restoredJson ?: run {
+                Toast.makeText(
+                    this,
+                    "백업 파일에서 일기 데이터를 찾지 못했습니다.",
+                    Toast.LENGTH_SHORT
+                ).show()
+                return
+            }
             val rootJson = JSONObject(jsonStr)
             entries.clear()
             val entryArray =
@@ -1604,6 +1990,7 @@ private fun showBackupRestoreDialog() {
             }
             entries.sortByDescending { it.id }
             persistEntries()
+
             photoUris.clear()
             val photoArray =
                 rootJson.optJSONArray("photos") ?: JSONArray()
@@ -1625,6 +2012,7 @@ private fun showBackupRestoreDialog() {
             ).show()
         }
     }
+
     private fun showHistory() {
         if (entries.isEmpty()) {
             Toast.makeText(
@@ -1649,7 +2037,7 @@ private fun showBackupRestoreDialog() {
             .setNegativeButton("닫기", null)
             .show()
     }
-    // 기존 메모·사진첩·파일 복원 기능 복구
+
     private fun buildMemoCollection(target: LinearLayout, sticky: Boolean) {
         target.removeAllViews()
         target.addView(
@@ -1709,10 +2097,12 @@ private fun showBackupRestoreDialog() {
             },
             LinearLayout.LayoutParams(-1, -2)
         )
+
         val cardsArea = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
         }
         target.addView(cardsArea, LinearLayout.LayoutParams(-1, -2))
+
         fun renderFilteredCards(keyword: String) {
             cardsArea.removeAllViews()
             val q = keyword.trim().lowercase(Locale.getDefault())
@@ -1819,6 +2209,7 @@ private fun showBackupRestoreDialog() {
             horizontal.addView(row)
             cardsArea.addView(horizontal, LinearLayout.LayoutParams(-1, -2))
         }
+
         renderFilteredCards(searchQuery)
         searchBox.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(
@@ -1828,6 +2219,7 @@ private fun showBackupRestoreDialog() {
                 after: Int
             ) {
             }
+
             override fun onTextChanged(
                 s: CharSequence?,
                 start: Int,
@@ -1837,10 +2229,12 @@ private fun showBackupRestoreDialog() {
                 searchQuery = s?.toString() ?: ""
                 renderFilteredCards(searchQuery)
             }
+
             override fun afterTextChanged(s: Editable?) {
             }
         })
     }
+
     private fun buildPhotoAlbum(target: LinearLayout) {
         target.removeAllViews()
         target.addView(
@@ -1907,6 +2301,7 @@ private fun showBackupRestoreDialog() {
                 setMargins(0, 0, 0, dp(18))
             }
         )
+
         if (photoUris.isEmpty()) {
             target.addView(
                 TextView(this).apply {
@@ -1921,6 +2316,7 @@ private fun showBackupRestoreDialog() {
             )
             return
         }
+
         val allSelected =
             photoUris.isNotEmpty() &&
                 selectedPhotoUris.size == photoUris.size
@@ -2005,6 +2401,7 @@ private fun showBackupRestoreDialog() {
             }
         )
         target.addView(bar)
+
         val grid = android.widget.GridLayout(this).apply {
             columnCount = 3
             alignmentMode = android.widget.GridLayout.ALIGN_BOUNDS
@@ -2083,6 +2480,7 @@ private fun showBackupRestoreDialog() {
         }
         target.addView(grid)
     }
+
     private fun openPhotoPicker() {
         try {
             @Suppress("DEPRECATION")
@@ -2106,6 +2504,7 @@ private fun showBackupRestoreDialog() {
             ).show()
         }
     }
+
     private fun publicDiaryDir(): File {
         val docsDir =
             Environment.getExternalStoragePublicDirectory(
@@ -2115,9 +2514,11 @@ private fun showBackupRestoreDialog() {
             if (!exists()) mkdirs()
         }
     }
+
     private fun publicDiaryEntriesFile(): File {
         return File(publicDiaryDir(), "entries.json")
     }
+
     private fun publicPhotoDir(): File {
         val picturesDir =
             Environment.getExternalStoragePublicDirectory(
@@ -2127,6 +2528,7 @@ private fun showBackupRestoreDialog() {
             if (!exists()) mkdirs()
         }
     }
+
     private fun isImageFile(file: File): Boolean {
         if (!file.isFile || file.length() <= 0L) return false
         val name = file.name.lowercase(Locale.ROOT)
@@ -2136,38 +2538,22 @@ private fun showBackupRestoreDialog() {
             name.endsWith(".webp") ||
             name.endsWith(".gif")
     }
-    private fun promptReinstallRecovery() {
-        AlertDialog.Builder(this)
-            .setTitle("이전 일기 기록 복원")
-            .setMessage(
-                "이전에 작성한 일기 백업 파일(Documents/DAYFLOW-Diary/entries.json)이 기기에 남아 있습니다.\n\n" +
-                    "안드로이드 보안 정책상 재설치 직후에는 기존 파일을 한 번 선택해 주셔야 일기가 바로 복원됩니다."
-            )
-            .setNegativeButton("나중에", null)
-            .setPositiveButton("이전 일기 불러오기") { _, _ ->
-                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                    addCategory(Intent.CATEGORY_OPENABLE)
-                    type = "*/*"
-                    putExtra(
-                        Intent.EXTRA_MIME_TYPES,
-                        arrayOf("application/json", "text/plain", "application/zip")
-                    )
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        val initialUri = Uri.parse(
-                            "content://com.android.externalstorage.documents/document/primary%3ADocuments%2FDAYFLOW-Diary"
-                        )
-                        putExtra(DocumentsContract.EXTRA_INITIAL_URI, initialUri)
-                    }
-                }
-                @Suppress("DEPRECATION")
-                startActivityForResult(intent, REINSTALL_RECOVER_REQUEST)
-            }
-            .show()
+
+    private fun isZipUri(uri: Uri): Boolean {
+        return try {
+            contentResolver.openInputStream(uri)?.use { input ->
+                val head = ByteArray(2)
+                val read = input.read(head)
+                read == 2 && head[0] == 'P'.code.toByte() && head[1] == 'K'.code.toByte()
+            } ?: false
+        } catch (_: Exception) {
+            false
+        }
     }
+
     private fun recoverEntriesFromDocumentUri(uri: Uri) {
         try {
-            val fileName = uri.lastPathSegment?.lowercase(Locale.ROOT) ?: ""
-            if (fileName.endsWith(".zip")) {
+            if (isZipUri(uri)) {
                 restoreDiaryBackup(uri)
                 return
             }
@@ -2175,14 +2561,9 @@ private fun showBackupRestoreDialog() {
                 ?.bufferedReader(Charsets.UTF_8)
                 ?.use { it.readText() }
                 ?: return
-            val trimmed = raw.trim()
-            val jsonArrayStr = if (trimmed.startsWith("{")) {
-                JSONObject(trimmed).optJSONArray("entries")?.toString() ?: "[]"
-            } else {
-                trimmed
-            }
-            parseEntriesJson(jsonArrayStr)
+            parseEntriesJson(normalizeEntriesJson(raw))
             persistEntries()
+            loadPhotos()
             showScreen()
             Toast.makeText(
                 this,
@@ -2197,6 +2578,7 @@ private fun showBackupRestoreDialog() {
             ).show()
         }
     }
+
     @Deprecated("Deprecated in Android")
     override fun onActivityResult(
         requestCode: Int,
@@ -2221,6 +2603,7 @@ private fun showBackupRestoreDialog() {
             PHOTO_PICK_REQUEST -> Unit
             else -> return
         }
+
         val picked = mutableListOf<Uri>()
         data.clipData?.let { clip ->
             for (i in 0 until clip.itemCount) {
