@@ -4,3 +4,4 @@
     <include domain="file" path="." />
     <include domain="database" path="." />
 </full-backup-content>
+
