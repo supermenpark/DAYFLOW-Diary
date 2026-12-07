@@ -2467,3 +2467,4 @@ class MainActivity : FragmentActivity() {
             TextView(this).apply {
                 text = if (selectedPhotoUris.isEmpty()) {
                     "사진을 길게 눌러 여러
+
