@@ -1,17 +1,23 @@
+
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
-    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
 
     <application
-        android:allowBackup="true"
         android:icon="@drawable/dayflow_launcher"
+        android:allowBackup="true"
+        android:fullBackupContent="@xml/backup_rules"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:label="DAYFLOW Diary"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
+
+        <activity
+            android:name=".VideoGalleryActivity"
+            android:exported="false" />
 
         <activity
             android:name=".MainActivity"
@@ -23,10 +29,6 @@
             </intent-filter>
 
         </activity>
-
-        <activity
-            android:name=".VideoGalleryActivity"
-            android:exported="false" />
 
     </application>
 
