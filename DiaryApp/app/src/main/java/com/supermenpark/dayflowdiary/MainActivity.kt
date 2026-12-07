@@ -89,17 +89,9 @@ class MainActivity : FragmentActivity() {
     private var isAuthenticated = false
     private var authInProgress = false
     private var waitingAllFilesGrant = false
-
-    // [수정] 창 포커스를 받은 뒤에 지문 인증을 띄우기 위한 표시
     private var pendingAuth = false
-
-    // [수정] 사진 선택/설정/권한 창 등 앱 밖으로 잠깐 나가는 경우에는 잠그지 않기 위한 표시
     private var externalFlowInProgress = false
-
-    // [수정] 충돌 기록 화면을 보여주는 중에는 인증을 시작하지 않기 위한 표시
     private var showingCrashReport = false
-
-    // [수정] 앱을 다시 잠글 때 화면 위에 덮는 보호막 (작성 중인 글이 지워지지 않도록 화면은 그대로 둡니다)
     private var lockCover: FrameLayout? = null
 
     private var biometricExecutor: Executor? = null
@@ -143,7 +135,6 @@ class MainActivity : FragmentActivity() {
             previousHandler?.uncaughtException(thread, error)
         }
 
-        // 인증 전에는 일기 내용이 보이지 않도록 빈 배경만 먼저 보여줍니다.
         setContentView(
             FrameLayout(this).apply {
                 setBackgroundColor(pageBackground)
@@ -156,7 +147,6 @@ class MainActivity : FragmentActivity() {
         } catch (_: Throwable) {
         }
 
-        // [수정] 여기서 바로 인증을 띄우지 않고, 창이 포커스를 받으면(onWindowFocusChanged) 띄웁니다.
         pendingAuth = true
     }
 
@@ -211,6 +201,25 @@ class MainActivity : FragmentActivity() {
         )
     }
 
+    private fun ensureLockCover(): FrameLayout {
+        val existing = lockCover
+        if (existing != null) return existing
+        val created = FrameLayout(this).apply {
+            setBackgroundColor(pageBackground)
+            isClickable = true
+            isFocusable = true
+            elevation = dp(100).toFloat()
+        }
+        if (::root.isInitialized && root.parent != null) {
+            try {
+                root.addView(created, FrameLayout.LayoutParams(-1, -1))
+            } catch (_: Throwable) {
+            }
+        }
+        lockCover = created
+        return created
+    }
+
     private fun showLockScreen(message: String, allowCredential: Boolean = false) {
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -247,7 +256,6 @@ class MainActivity : FragmentActivity() {
             },
             LinearLayout.LayoutParams(-1, dp(52))
         )
-        // 지문 등록이 안 된 기기에서만 화면 잠금(PIN/패턴)으로 열 수 있게 합니다.
         if (allowCredential) {
             layout.addView(
                 Button(this).apply {
@@ -263,9 +271,8 @@ class MainActivity : FragmentActivity() {
             )
         }
 
-        // [수정] 다시 잠금 상태라면 화면을 통째로 바꾸지 않고 보호막 안에 잠금 화면을 넣습니다.
-        val cover = lockCover
-        if (cover != null) {
+        if (::root.isInitialized && root.parent != null) {
+            val cover = ensureLockCover()
             cover.removeAllViews()
             cover.addView(layout, FrameLayout.LayoutParams(-1, -1))
         } else {
@@ -286,7 +293,6 @@ class MainActivity : FragmentActivity() {
             )
             return
         }
-        // 권한 요청이 떠 있으면 결과를 받은 뒤에 복원을 시도합니다.
         val waitingPermission = try {
             ensureRuntimePermissions()
         } catch (_: Throwable) {
@@ -297,7 +303,6 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    // [수정] 앱이 백그라운드로 갔다가 돌아왔을 때 다시 잠급니다.
     private fun lockApp() {
         if (!isAuthenticated) return
         if (!::root.isInitialized || !root.isAttachedToWindow) return
@@ -310,17 +315,9 @@ class MainActivity : FragmentActivity() {
             imm.hideSoftInputFromWindow(root.windowToken, 0)
         } catch (_: Throwable) {
         }
-        val cover = FrameLayout(this).apply {
-            setBackgroundColor(pageBackground)
-            isClickable = true
-            isFocusable = true
-            elevation = dp(100).toFloat()
-        }
-        root.addView(cover, FrameLayout.LayoutParams(-1, -1))
-        lockCover = cover
+        ensureLockCover()
     }
 
-    // [수정] 다시 잠금 상태에서 인증에 성공하면 보호막만 걷어냅니다.
     private fun unlockApp() {
         isAuthenticated = true
         authInProgress = false
@@ -351,7 +348,6 @@ class MainActivity : FragmentActivity() {
                 )
                 return
             }
-            // 일부 기기는 지문을 STRONG이 아닌 WEAK 등급으로 분류합니다.
             val weak = manager.canAuthenticate(
                 BiometricManager.Authenticators.BIOMETRIC_WEAK
             )
@@ -426,7 +422,6 @@ class MainActivity : FragmentActivity() {
             ) {
                 super.onAuthenticationSucceeded(result)
                 authInProgress = false
-                // [수정] 다시 잠금 상태면 보호막만 걷고, 처음 실행이면 화면을 새로 만듭니다.
                 if (lockCover != null) {
                     unlockApp()
                 } else {
@@ -472,7 +467,6 @@ class MainActivity : FragmentActivity() {
             .setAllowedAuthenticators(authenticators)
 
         if (useCredential) {
-            // 화면 잠금 인증에는 취소 버튼 문구를 넣으면 오류가 납니다.
             builder.setSubtitle("휴대전화 화면 잠금으로 인증해 주세요.")
         } else {
             builder.setSubtitle("등록된 지문으로 인증해 주세요.")
@@ -496,7 +490,6 @@ class MainActivity : FragmentActivity() {
 
     override fun onStart() {
         super.onStart()
-        // [수정] 인증 전 상태로 돌아왔다면 창 포커스를 받을 때 다시 인증을 시도합니다.
         if (!isAuthenticated && !authInProgress && !showingCrashReport) {
             pendingAuth = true
         }
@@ -504,7 +497,6 @@ class MainActivity : FragmentActivity() {
 
     override fun onResume() {
         super.onResume()
-        // [수정] 사진 선택·설정·권한 창에서 돌아왔으므로 표시를 해제합니다.
         externalFlowInProgress = false
         if (waitingAllFilesGrant && isAuthenticated) {
             waitingAllFilesGrant = false
@@ -526,7 +518,6 @@ class MainActivity : FragmentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        // [수정] 창이 포커스를 받은 뒤에 인증을 띄워야 기기에서 취소되지 않습니다.
         if (hasFocus && pendingAuth && !isAuthenticated && !authInProgress &&
             !showingCrashReport && !isFinishing && !isDestroyed
         ) {
@@ -537,7 +528,6 @@ class MainActivity : FragmentActivity() {
 
     override fun onStop() {
         super.onStop()
-        // [수정] 홈 버튼, 최근 앱 이동, 화면 꺼짐 등으로 앱이 가려지면 다시 잠급니다.
         if (isAuthenticated && !externalFlowInProgress &&
             !isChangingConfigurations && !isFinishing
         ) {
@@ -588,7 +578,6 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    // 위치 + (안드로이드 10 이하) 저장소 권한을 한 번에 요청합니다.
     private fun ensureRuntimePermissions(): Boolean {
         val needed = mutableListOf<String>()
         if (!hasLocationPermission()) {
@@ -636,7 +625,30 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    // 기기에 남아 있는 이전 일기/사진을 자동으로 찾아 복원합니다.
+    private fun findLatestBackupZip(): File? {
+        val searchDirs = listOfNotNull(
+            try { publicDiaryDir() } catch (_: Exception) { null },
+            try {
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+            } catch (_: Exception) { null }
+        )
+        return searchDirs
+            .flatMap { dir ->
+                if (dir.exists() && dir.isDirectory) {
+                    dir.listFiles()?.filter { file ->
+                        file.isFile &&
+                            file.length() > 0L &&
+                            file.name.lowercase(Locale.ROOT).endsWith(".zip") &&
+                            file.name.lowercase(Locale.ROOT).contains("dayflow")
+                    } ?: emptyList()
+                } else {
+                    emptyList()
+                }
+            }
+            .maxByOrNull { it.lastModified() }
+    }
+
+    // 기기에 남아 있는 이전 일기/사진/ZIP 백업을 자동으로 찾아 복원합니다.
     private fun autoRecover(): Boolean {
         var recovered = false
         if (entries.isEmpty()) {
@@ -651,6 +663,12 @@ class MainActivity : FragmentActivity() {
                 } catch (_: Exception) {
                     entries.clear()
                 }
+            }
+        }
+        if (entries.isEmpty()) {
+            val latestZip = findLatestBackupZip()
+            if (latestZip != null && restoreDiaryBackup(Uri.fromFile(latestZip), silent = true)) {
+                recovered = true
             }
         }
         val before = photoUris.size
@@ -773,6 +791,7 @@ class MainActivity : FragmentActivity() {
         }
 
         drawerOpen = false
+        lockCover = null
         root = FrameLayout(this).apply {
             setBackgroundColor(pageBackground)
         }
@@ -2046,8 +2065,8 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    private fun restoreDiaryBackup(uri: Uri) {
-        try {
+    private fun restoreDiaryBackup(uri: Uri, silent: Boolean = false): Boolean {
+        return try {
             val photoFolder = publicPhotoDir()
             var restoredJson: String? = null
             contentResolver.openInputStream(uri)?.use { input ->
@@ -2059,7 +2078,6 @@ class MainActivity : FragmentActivity() {
                                 restoredJson =
                                     zip.bufferedReader(Charsets.UTF_8).readText()
                             } else if (entry.name.startsWith("photos/")) {
-                                // 경로 조작을 막기 위해 파일 이름만 사용합니다.
                                 val fileName =
                                     File(entry.name.removePrefix("photos/")).name
                                 if (fileName.isNotBlank()) {
@@ -2076,12 +2094,14 @@ class MainActivity : FragmentActivity() {
                 }
             }
             val jsonStr = restoredJson ?: run {
-                Toast.makeText(
-                    this,
-                    "백업 파일에서 일기 데이터를 찾지 못했습니다.",
-                    Toast.LENGTH_SHORT
-                ).show()
-                return
+                if (!silent) {
+                    Toast.makeText(
+                        this,
+                        "백업 파일에서 일기 데이터를 찾지 못했습니다.",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+                return false
             }
             val rootJson = JSONObject(jsonStr)
             entries.clear()
@@ -2109,18 +2129,24 @@ class MainActivity : FragmentActivity() {
                 photoUris.add(photoArray.getString(i))
             }
             loadPhotos()
-            showScreen()
-            Toast.makeText(
-                this,
-                "데이터를 복원했습니다.",
-                Toast.LENGTH_SHORT
-            ).show()
+            if (!silent) {
+                showScreen()
+                Toast.makeText(
+                    this,
+                    "데이터를 복원했습니다.",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+            entries.isNotEmpty()
         } catch (_: Exception) {
-            Toast.makeText(
-                this,
-                "복원에 실패했습니다.",
-                Toast.LENGTH_SHORT
-            ).show()
+            if (!silent) {
+                Toast.makeText(
+                    this,
+                    "복원에 실패했습니다.",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+            false
         }
     }
 
@@ -2440,335 +2466,4 @@ class MainActivity : FragmentActivity() {
         bar.addView(
             TextView(this).apply {
                 text = if (selectedPhotoUris.isEmpty()) {
-                    "사진을 길게 눌러 여러 장을 선택하세요."
-                } else {
-                    "${selectedPhotoUris.size}장 선택됨"
-                }
-                textSize = 12f
-                setTextColor(Color.GRAY)
-            },
-            LinearLayout.LayoutParams(0, -2, 1f)
-        )
-        if (selectedPhotoUris.isNotEmpty()) {
-            bar.addView(
-                TextView(this).apply {
-                    text = if (allSelected) "선택 해제" else "전체 선택"
-                    textSize = 12f
-                    gravity = Gravity.CENTER
-                    setTextColor(ink)
-                    setPadding(dp(11), dp(9), dp(11), dp(9))
-                    background = softSilver(9)
-                    elevation = dp(2).toFloat()
-                    setOnClickListener {
-                        if (allSelected) {
-                            selectedPhotoUris.clear()
-                        } else {
-                            selectedPhotoUris.clear()
-                            selectedPhotoUris.addAll(photoUris)
-                        }
-                        showScreen()
-                    }
-                },
-                LinearLayout.LayoutParams(-2, -2).apply {
-                    setMargins(0, 0, dp(6), 0)
-                }
-            )
-        }
-        bar.addView(
-            TextView(this).apply {
-                text = "선택 삭제"
-                textSize = 13f
-                gravity = Gravity.CENTER
-                setTextColor(Color.WHITE)
-                setPadding(dp(13), dp(9), dp(13), dp(9))
-                background = metallicOlive(9)
-                elevation = dp(3).toFloat()
-                visibility = if (selectedPhotoUris.isEmpty()) {
-                    View.GONE
-                } else {
-                    View.VISIBLE
-                }
-                setOnClickListener {
-                    if (selectedPhotoUris.isEmpty()) {
-                        return@setOnClickListener
-                    }
-                    AlertDialog.Builder(this@MainActivity)
-                        .setMessage("${selectedPhotoUris.size}장의 사진을 삭제할까요?")
-                        .setNegativeButton("취소", null)
-                        .setPositiveButton("삭제") { _, _ ->
-                            selectedPhotoUris.toList().forEach {
-                                deleteStoredPhoto(it)
-                                photoUris.remove(it)
-                            }
-                            selectedPhotoUris.clear()
-                            savePhotos()
-                            showScreen()
-                            Toast.makeText(
-                                this@MainActivity,
-                                "선택한 사진을 삭제했습니다.",
-                                Toast.LENGTH_SHORT
-                            ).show()
-                        }
-                        .show()
-                }
-            }
-        )
-        target.addView(bar)
-
-        val grid = android.widget.GridLayout(this).apply {
-            columnCount = 3
-            alignmentMode = android.widget.GridLayout.ALIGN_BOUNDS
-            useDefaultMargins = false
-        }
-        photoUris.forEach { value ->
-            val isSelected = selectedPhotoUris.contains(value)
-            val frame = FrameLayout(this).apply {
-                background = GradientDrawable().apply {
-                    setColor(Color.rgb(255, 253, 246))
-                    cornerRadius = dp(10).toFloat()
-                    setStroke(dp(1), Color.rgb(216, 209, 194))
-                }
-                elevation = dp(3).toFloat()
-                setPadding(dp(5), dp(5), dp(5), dp(5))
-            }
-            val image = ImageView(this).apply {
-                scaleType = ImageView.ScaleType.FIT_CENTER
-                background = GradientDrawable().apply {
-                    setColor(Color.rgb(244, 240, 229))
-                    cornerRadius = dp(6).toFloat()
-                }
-                clipToOutline = true
-                try {
-                    setImageBitmap(loadCorrectedPhoto(value, 900))
-                } catch (_: Exception) {
-                    setBackgroundColor(Color.LTGRAY)
-                }
-                setOnClickListener {
-                    if (selectedPhotoUris.isNotEmpty()) {
-                        togglePhotoSelection(value)
-                    } else {
-                        showPhoto(value)
-                    }
-                }
-                setOnLongClickListener {
-                    togglePhotoSelection(value)
-                    true
-                }
-            }
-            frame.addView(
-                image,
-                FrameLayout.LayoutParams(-1, -1)
-            )
-            if (isSelected) {
-                frame.foreground = ColorDrawable(0x55000000)
-                frame.addView(
-                    TextView(this).apply {
-                        text = "✓"
-                        textSize = 13f
-                        setTextColor(Color.WHITE)
-                        gravity = Gravity.CENTER
-                        background = GradientDrawable().apply {
-                            setColor(accent)
-                            shape = GradientDrawable.OVAL
-                        }
-                    },
-                    FrameLayout.LayoutParams(
-                        dp(22),
-                        dp(22),
-                        Gravity.TOP or Gravity.END
-                    ).apply {
-                        setMargins(0, dp(4), dp(4), 0)
-                    }
-                )
-            }
-            val gridParams = android.widget.GridLayout.LayoutParams()
-            gridParams.width = 0
-            gridParams.height = dp(125)
-            gridParams.columnSpec = android.widget.GridLayout.spec(
-                android.widget.GridLayout.UNDEFINED,
-                1f
-            )
-            gridParams.setMargins(dp(4), dp(4), dp(4), dp(4))
-            grid.addView(frame, gridParams)
-        }
-        target.addView(grid)
-    }
-
-    private fun openPhotoPicker() {
-        try {
-            externalFlowInProgress = true
-            @Suppress("DEPRECATION")
-            startActivityForResult(
-                Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                    addCategory(Intent.CATEGORY_OPENABLE)
-                    type = "image/*"
-                    putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
-                    addFlags(
-                        Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                            Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
-                    )
-                },
-                PHOTO_PICK_REQUEST
-            )
-        } catch (_: Exception) {
-            externalFlowInProgress = false
-            Toast.makeText(
-                this,
-                "사진 선택 기능을 열 수 없습니다.",
-                Toast.LENGTH_SHORT
-            ).show()
-        }
-    }
-
-    private fun publicDiaryDir(): File {
-        val docsDir =
-            Environment.getExternalStoragePublicDirectory(
-                Environment.DIRECTORY_DOCUMENTS
-            )
-        return File(docsDir, "DAYFLOW-Diary").apply {
-            if (!exists()) mkdirs()
-        }
-    }
-
-    private fun publicDiaryEntriesFile(): File {
-        return File(publicDiaryDir(), "entries.json")
-    }
-
-    private fun publicPhotoDir(): File {
-        val picturesDir =
-            Environment.getExternalStoragePublicDirectory(
-                Environment.DIRECTORY_PICTURES
-            )
-        return File(picturesDir, "DAYFLOW-Diary").apply {
-            if (!exists()) mkdirs()
-        }
-    }
-
-    private fun isImageFile(file: File): Boolean {
-        if (!file.isFile || file.length() <= 0L) return false
-        val name = file.name.lowercase(Locale.ROOT)
-        return name.endsWith(".jpg") ||
-            name.endsWith(".jpeg") ||
-            name.endsWith(".png") ||
-            name.endsWith(".webp") ||
-            name.endsWith(".gif")
-    }
-
-    private fun isZipUri(uri: Uri): Boolean {
-        return try {
-            contentResolver.openInputStream(uri)?.use { input ->
-                val head = ByteArray(2)
-                val read = input.read(head)
-                read == 2 && head[0] == 'P'.code.toByte() && head[1] == 'K'.code.toByte()
-            } ?: false
-        } catch (_: Exception) {
-            false
-        }
-    }
-
-    private fun recoverEntriesFromDocumentUri(uri: Uri) {
-        try {
-            if (isZipUri(uri)) {
-                restoreDiaryBackup(uri)
-                return
-            }
-            val raw = contentResolver.openInputStream(uri)
-                ?.bufferedReader(Charsets.UTF_8)
-                ?.use { it.readText() }
-                ?: return
-            parseEntriesJson(normalizeEntriesJson(raw))
-            persistEntries()
-            loadPhotos()
-            showScreen()
-            Toast.makeText(
-                this,
-                "기존 일기 ${entries.size}개를 복원했습니다.",
-                Toast.LENGTH_SHORT
-            ).show()
-        } catch (_: Exception) {
-            Toast.makeText(
-                this,
-                "선택한 파일에서 일기를 불러오지 못했습니다.",
-                Toast.LENGTH_SHORT
-            ).show()
-        }
-    }
-
-    @Deprecated("Deprecated in Android")
-    override fun onActivityResult(
-        requestCode: Int,
-        resultCode: Int,
-        data: Intent?
-    ) {
-        super.onActivityResult(requestCode, resultCode, data)
-        externalFlowInProgress = false
-        if (resultCode != RESULT_OK || data == null) return
-        when (requestCode) {
-            BACKUP_CREATE_REQUEST -> {
-                data.data?.let { createDiaryBackup(it) }
-                return
-            }
-            BACKUP_RESTORE_REQUEST -> {
-                data.data?.let { restoreDiaryBackup(it) }
-                return
-            }
-            REINSTALL_RECOVER_REQUEST -> {
-                data.data?.let { recoverEntriesFromDocumentUri(it) }
-                return
-            }
-            PHOTO_PICK_REQUEST -> Unit
-            else -> return
-        }
-
-        val picked = mutableListOf<Uri>()
-        data.clipData?.let { clip ->
-            for (i in 0 until clip.itemCount) {
-                picked.add(clip.getItemAt(i).uri)
-            }
-        }
-        if (picked.isEmpty()) {
-            data.data?.let { picked.add(it) }
-        }
-        var added = 0
-        val folder = publicPhotoDir()
-        picked.forEach { photoUri ->
-            try {
-                val extension = when (
-                    contentResolver.getType(photoUri)?.lowercase(Locale.ROOT)
-                ) {
-                    "image/png" -> ".png"
-                    "image/webp" -> ".webp"
-                    "image/gif" -> ".gif"
-                    else -> ".jpg"
-                }
-                val destination = File(
-                    folder,
-                    "photo_${System.currentTimeMillis()}_${Random.nextInt(100000)}$extension"
-                )
-                val copied = contentResolver.openInputStream(photoUri)?.use { input ->
-                    destination.outputStream().use { output ->
-                        input.copyTo(output)
-                    }
-                    true
-                } ?: false
-                if (copied && destination.exists() && destination.length() > 0L) {
-                    val saved = Uri.fromFile(destination).toString()
-                    if (!photoUris.contains(saved)) {
-                        photoUris.add(0, saved)
-                        added++
-                    }
-                }
-            } catch (_: Exception) {
-            }
-        }
-        selectedPhotoUris.clear()
-        savePhotos()
-        showScreen()
-        Toast.makeText(
-            this,
-            "${added}장의 사진을 앱에 보관했습니다.",
-            Toast.LENGTH_SHORT
-        ).show()
-    }
-}
-
+                    "사진을 길게 눌러 여러
