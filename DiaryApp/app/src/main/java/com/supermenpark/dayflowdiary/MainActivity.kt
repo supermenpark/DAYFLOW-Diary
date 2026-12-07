@@ -751,8 +751,8 @@ class MainActivity : FragmentActivity() {
         target.removeAllViews()
         selectedId = entry?.id
         selectedMood = entry?.mood?.ifBlank { "차분함" } ?: "차분함"
-        val sheet = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL            setPadding(dp(23), dp(25), dp(23), dp(25))
+        val sheet = LinearLayout(this).apply {            orientation = LinearLayout.VERTICAL
+            setPadding(dp(23), dp(25), dp(23), dp(25))
             background = rounded(paper, 8)
             elevation = dp(3).toFloat()
         }
@@ -939,7 +939,8 @@ class MainActivity : FragmentActivity() {
             Toast.LENGTH_SHORT
         ).show()
         showScreen()
-    }    private fun togglePhotoSelection(value: String) {
+    }
+    private fun togglePhotoSelection(value: String) {
         if (selectedPhotoUris.contains(value)) {
             selectedPhotoUris.remove(value)
         } else {
@@ -1499,6 +1500,7 @@ class MainActivity : FragmentActivity() {
                         startActivityForResult(intent, BACKUP_RESTORE_REQUEST)
                     }
                 }
+            }                }
             }
             .show()
     }
@@ -1506,7 +1508,8 @@ class MainActivity : FragmentActivity() {
         try {
             contentResolver.openOutputStream(uri)?.use { out ->
                 ZipOutputStream(out).use { zip ->
-                    val backupJson = JSONObject().apply {                        put("entries", JSONArray().apply {
+                    val backupJson = JSONObject().apply {
+                        put("entries", JSONArray().apply {
                             entries.forEach { item ->
                                 put(JSONObject().apply {
                                     put("id", item.id)
