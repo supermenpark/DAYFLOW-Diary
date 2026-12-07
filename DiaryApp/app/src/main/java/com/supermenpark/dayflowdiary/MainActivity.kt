@@ -90,6 +90,18 @@ class MainActivity : FragmentActivity() {
     private var authInProgress = false
     private var waitingAllFilesGrant = false
 
+    // [수정] 창 포커스를 받은 뒤에 지문 인증을 띄우기 위한 표시
+    private var pendingAuth = false
+
+    // [수정] 사진 선택/설정/권한 창 등 앱 밖으로 잠깐 나가는 경우에는 잠그지 않기 위한 표시
+    private var externalFlowInProgress = false
+
+    // [수정] 충돌 기록 화면을 보여주는 중에는 인증을 시작하지 않기 위한 표시
+    private var showingCrashReport = false
+
+    // [수정] 앱을 다시 잠글 때 화면 위에 덮는 보호막 (작성 중인 글이 지워지지 않도록 화면은 그대로 둡니다)
+    private var lockCover: FrameLayout? = null
+
     private var biometricExecutor: Executor? = null
     private var biometricPrompt: BiometricPrompt? = null
 
@@ -115,6 +127,7 @@ class MainActivity : FragmentActivity() {
         val crashPrefs = getSharedPreferences("crash_log", MODE_PRIVATE)
         val savedCrash = crashPrefs.getString("trace", null)
         if (!savedCrash.isNullOrBlank()) {
+            showingCrashReport = true
             showCrashReport(savedCrash)
             return
         }
@@ -143,11 +156,8 @@ class MainActivity : FragmentActivity() {
         } catch (_: Throwable) {
         }
 
-        window.decorView.post {
-            if (!isFinishing && !isDestroyed && !isAuthenticated) {
-                startAuthentication()
-            }
-        }
+        // [수정] 여기서 바로 인증을 띄우지 않고, 창이 포커스를 받으면(onWindowFocusChanged) 띄웁니다.
+        pendingAuth = true
     }
 
     private fun showCrashReport(trace: String) {
@@ -252,7 +262,15 @@ class MainActivity : FragmentActivity() {
                 }
             )
         }
-        setContentView(layout)
+
+        // [수정] 다시 잠금 상태라면 화면을 통째로 바꾸지 않고 보호막 안에 잠금 화면을 넣습니다.
+        val cover = lockCover
+        if (cover != null) {
+            cover.removeAllViews()
+            cover.addView(layout, FrameLayout.LayoutParams(-1, -1))
+        } else {
+            setContentView(layout)
+        }
     }
 
     private fun openApp() {
@@ -276,6 +294,44 @@ class MainActivity : FragmentActivity() {
         }
         if (!waitingPermission) {
             window.decorView.post { startAutoRecovery(false) }
+        }
+    }
+
+    // [수정] 앱이 백그라운드로 갔다가 돌아왔을 때 다시 잠급니다.
+    private fun lockApp() {
+        if (!isAuthenticated) return
+        if (!::root.isInitialized || !root.isAttachedToWindow) return
+        isAuthenticated = false
+        authInProgress = false
+        pendingAuth = true
+        try {
+            val imm = getSystemService(INPUT_METHOD_SERVICE)
+                as android.view.inputmethod.InputMethodManager
+            imm.hideSoftInputFromWindow(root.windowToken, 0)
+        } catch (_: Throwable) {
+        }
+        val cover = FrameLayout(this).apply {
+            setBackgroundColor(pageBackground)
+            isClickable = true
+            isFocusable = true
+            elevation = dp(100).toFloat()
+        }
+        root.addView(cover, FrameLayout.LayoutParams(-1, -1))
+        lockCover = cover
+    }
+
+    // [수정] 다시 잠금 상태에서 인증에 성공하면 보호막만 걷어냅니다.
+    private fun unlockApp() {
+        isAuthenticated = true
+        authInProgress = false
+        pendingAuth = false
+        val cover = lockCover
+        lockCover = null
+        if (cover != null && ::root.isInitialized) {
+            try {
+                root.removeView(cover)
+            } catch (_: Throwable) {
+            }
         }
     }
 
@@ -370,7 +426,12 @@ class MainActivity : FragmentActivity() {
             ) {
                 super.onAuthenticationSucceeded(result)
                 authInProgress = false
-                openApp()
+                // [수정] 다시 잠금 상태면 보호막만 걷고, 처음 실행이면 화면을 새로 만듭니다.
+                if (lockCover != null) {
+                    unlockApp()
+                } else {
+                    openApp()
+                }
             }
 
             override fun onAuthenticationFailed() {
@@ -431,8 +492,20 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    // ───────── 생명주기 ─────────
+
+    override fun onStart() {
+        super.onStart()
+        // [수정] 인증 전 상태로 돌아왔다면 창 포커스를 받을 때 다시 인증을 시도합니다.
+        if (!isAuthenticated && !authInProgress && !showingCrashReport) {
+            pendingAuth = true
+        }
+    }
+
     override fun onResume() {
         super.onResume()
+        // [수정] 사진 선택·설정·권한 창에서 돌아왔으므로 표시를 해제합니다.
+        externalFlowInProgress = false
         if (waitingAllFilesGrant && isAuthenticated) {
             waitingAllFilesGrant = false
             try {
@@ -451,9 +524,31 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // [수정] 창이 포커스를 받은 뒤에 인증을 띄워야 기기에서 취소되지 않습니다.
+        if (hasFocus && pendingAuth && !isAuthenticated && !authInProgress &&
+            !showingCrashReport && !isFinishing && !isDestroyed
+        ) {
+            pendingAuth = false
+            startAuthentication()
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // [수정] 홈 버튼, 최근 앱 이동, 화면 꺼짐 등으로 앱이 가려지면 다시 잠급니다.
+        if (isAuthenticated && !externalFlowInProgress &&
+            !isChangingConfigurations && !isFinishing
+        ) {
+            lockApp()
+        }
+    }
+
     override fun onDestroy() {
         removeWeatherLocationUpdates()
         biometricPrompt = null
+        lockCover = null
         super.onDestroy()
     }
 
@@ -511,6 +606,7 @@ class MainActivity : FragmentActivity() {
             }
         }
         if (needed.isEmpty()) return false
+        externalFlowInProgress = true
         requestPermissions(needed.toTypedArray(), LOCATION_PERMISSION_REQUEST)
         return true
     }
@@ -521,6 +617,7 @@ class MainActivity : FragmentActivity() {
         grantResults: IntArray
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        externalFlowInProgress = false
         if (requestCode != LOCATION_PERMISSION_REQUEST) return
         if (!isAuthenticated) return
         try {
@@ -614,6 +711,7 @@ class MainActivity : FragmentActivity() {
     private fun openAllFilesSettings() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
         waitingAllFilesGrant = true
+        externalFlowInProgress = true
         try {
             startActivity(
                 Intent(
@@ -628,6 +726,7 @@ class MainActivity : FragmentActivity() {
                 )
             } catch (_: Exception) {
                 waitingAllFilesGrant = false
+                externalFlowInProgress = false
                 Toast.makeText(
                     this,
                     "설정 화면을 열 수 없습니다. 파일 직접 선택을 이용해 주세요.",
@@ -653,9 +752,11 @@ class MainActivity : FragmentActivity() {
                     putExtra(DocumentsContract.EXTRA_INITIAL_URI, initialUri)
                 }
             }
+            externalFlowInProgress = true
             @Suppress("DEPRECATION")
             startActivityForResult(intent, REINSTALL_RECOVER_REQUEST)
         } catch (_: Exception) {
+            externalFlowInProgress = false
             Toast.makeText(
                 this,
                 "파일 선택 기능을 열 수 없습니다.",
@@ -1868,8 +1969,13 @@ class MainActivity : FragmentActivity() {
                                 "dayflow_diary_backup_${today()}.zip"
                             )
                         }
-                        @Suppress("DEPRECATION")
-                        startActivityForResult(intent, BACKUP_CREATE_REQUEST)
+                        externalFlowInProgress = true
+                        try {
+                            @Suppress("DEPRECATION")
+                            startActivityForResult(intent, BACKUP_CREATE_REQUEST)
+                        } catch (_: Exception) {
+                            externalFlowInProgress = false
+                        }
                     }
 
                     1 -> {
@@ -1877,8 +1983,13 @@ class MainActivity : FragmentActivity() {
                             addCategory(Intent.CATEGORY_OPENABLE)
                             type = "application/zip"
                         }
-                        @Suppress("DEPRECATION")
-                        startActivityForResult(intent, BACKUP_RESTORE_REQUEST)
+                        externalFlowInProgress = true
+                        try {
+                            @Suppress("DEPRECATION")
+                            startActivityForResult(intent, BACKUP_RESTORE_REQUEST)
+                        } catch (_: Exception) {
+                            externalFlowInProgress = false
+                        }
                     }
 
                     2 -> startAutoRecovery(true)
@@ -2265,6 +2376,7 @@ class MainActivity : FragmentActivity() {
                 elevation = dp(3).toFloat()
                 setOnClickListener {
                     try {
+                        externalFlowInProgress = true
                         startActivity(
                             Intent(
                                 this@MainActivity,
@@ -2274,6 +2386,7 @@ class MainActivity : FragmentActivity() {
                             )
                         )
                     } catch (_: Exception) {
+                        externalFlowInProgress = false
                         Toast.makeText(
                             this@MainActivity,
                             "동영상첩을 열 수 없습니다.",
@@ -2483,6 +2596,7 @@ class MainActivity : FragmentActivity() {
 
     private fun openPhotoPicker() {
         try {
+            externalFlowInProgress = true
             @Suppress("DEPRECATION")
             startActivityForResult(
                 Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
@@ -2497,6 +2611,7 @@ class MainActivity : FragmentActivity() {
                 PHOTO_PICK_REQUEST
             )
         } catch (_: Exception) {
+            externalFlowInProgress = false
             Toast.makeText(
                 this,
                 "사진 선택 기능을 열 수 없습니다.",
@@ -2586,6 +2701,7 @@ class MainActivity : FragmentActivity() {
         data: Intent?
     ) {
         super.onActivityResult(requestCode, resultCode, data)
+        externalFlowInProgress = false
         if (resultCode != RESULT_OK || data == null) return
         when (requestCode) {
             BACKUP_CREATE_REQUEST -> {
