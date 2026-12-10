@@ -1,4 +1,3 @@
-
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -16,8 +15,19 @@ android {
         versionName = "1.0"
     }
 
+    // 설치 오류 방지: 항상 같은 키로 서명
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("dayflow-debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+
     buildTypes {
         debug {
+            signingConfig = signingConfigs.getByName("debug")
         }
 
         release {
