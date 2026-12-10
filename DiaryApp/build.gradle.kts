@@ -16,18 +16,9 @@ android {
         versionName = "1.0"
     }
 
-    signingConfigs {
-        getByName("debug") {
-            storeFile = file("dayflow-debug.keystore")
-            storePassword = "android"
-            keyAlias = "androiddebugkey"
-            keyPassword = "android"
-        }
-    }
-
     buildTypes {
-        getByName("debug") {
-            signingConfig = signingConfigs.getByName("debug")
+        debug {
+            // Gradle 기본 디버그 서명 사용
         }
 
         release {
