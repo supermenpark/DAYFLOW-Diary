@@ -34,3 +34,11 @@ dependencies {
     // 지문 및 기기 잠금 인증
     implementation("androidx.biometric:biometric:1.1.0")
 }
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("dayflow-debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
