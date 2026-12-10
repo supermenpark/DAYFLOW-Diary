@@ -1569,8 +1569,7 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    private fun parseEntriesJson(raw: String)
-
+   
     private fun parseEntriesJson(raw: String) {
         val array = JSONArray(raw)
         val list = (0 until array.length()).map { i ->
