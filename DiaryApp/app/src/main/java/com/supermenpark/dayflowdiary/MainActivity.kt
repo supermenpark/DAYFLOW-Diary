@@ -35,7 +35,6 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.animation.AccelerateDecelerateInterpolator
 import android.widget.*
-import androidx.appcompat.widget.AppCompatTextView
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
@@ -127,7 +126,7 @@ class MainActivity : FragmentActivity() {
     /**
      * 글자 하나하나가 왼쪽→오른쪽 스윕이 아니라 전체 덩어리로 고급스러운 금빛이 은은하게 흐르는 타이틀 뷰
      */
-    private class GoldShimmerTextView(context: Context) : AppCompatTextView(context) {
+    private class GoldShimmerTextView(context: Context) : TextView(context) {
         private val shaderMatrix = Matrix()
         private var goldShader: LinearGradient? = null
         private var shimmerProgress = 0.5f
@@ -162,7 +161,7 @@ class MainActivity : FragmentActivity() {
                     h.toFloat(),
                     intArrayOf(brightGold, richGold, deepGold, richGold),
                     floatArrayOf(0.0f, 0.35f, 0.75f, 1.0f),
-                    Shader.TileMode.CLAMP
+                    Shader.TileMode.MIRROR
                 )
                 paint.shader = goldShader
                 updateShaderTransform()
@@ -1365,4 +1364,209 @@ class MainActivity : FragmentActivity() {
 
         val bodyCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = rounded(
+            background = rounded(paper, 12)
+            setPadding(dp(15), dp(12), dp(15), dp(12))
+            elevation = dp(2).toFloat()
+        }
+        bodyCard.addView(
+            TextView(this).apply {
+                text = "오늘의 이야기"
+                textSize = 12f
+                setTextColor(accent)
+            }
+        )
+        bodyInput = EditText(this).apply {
+            hint = "오늘 있었던 일과 마음을 자유롭게 적어보세요."
+            setText(editEntry?.body ?: "")
+            textSize = 15f
+            setTextColor(ink)
+            setHintTextColor(Color.rgb(177, 164, 143))
+            gravity = Gravity.TOP
+            minLines = 10
+            setLineSpacing(dp(5).toFloat(), 1.1f)
+            background = ColorDrawable(Color.TRANSPARENT)
+            setPadding(0, dp(10), 0, dp(8))
+        }
+        bodyCard.addView(
+            bodyInput,
+            LinearLayout.LayoutParams(-1, -2)
+        )
+        target.addView(
+            bodyCard,
+            LinearLayout.LayoutParams(-1, -2).apply {
+                setMargins(0, 0, 0, dp(15))
+            }
+        )
+
+        val saveButton = TextView(this).apply {
+            text = if (editEntry == null) "기록 저장하기" else "수정 내용 저장하기"
+            textSize = 15f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(12), dp(16), dp(12), dp(16))
+            background = metallicOlive(12)
+            elevation = dp(4).toFloat()
+            setOnClickListener { saveDiary() }
+        }
+        target.addView(
+            saveButton,
+            LinearLayout.LayoutParams(-1, -2).apply {
+                setMargins(0, 0, 0, dp(12))
+            }
+        )
+
+        if (editEntry != null) {
+            target.addView(
+                TextView(this).apply {
+                    text = "이 기록 삭제하기"
+                    textSize = 13f
+                    gravity = Gravity.CENTER
+                    setTextColor(Color.rgb(147, 88, 70))
+                    setPadding(dp(12), dp(13), dp(12), dp(13))
+                    background = rounded(Color.rgb(248, 238, 229), 10)
+                    setOnClickListener { deleteDiary(editEntry) }
+                },
+                LinearLayout.LayoutParams(-1, -2)
+            )
+        }
+
+        refreshLocationWeather()
+    }
+
+    private fun currentEntryFromInputs(): DiaryEntry? {
+        val id = selectedId ?: return null
+        return DiaryEntry(
+            id,
+            dateText.text.toString(),
+            titleInput.text.toString(),
+            bodyInput.text.toString(),
+            selectedMood
+        )
+    }
+
+    private fun showDatePicker() {
+        val parts = dateText.text.toString().split("-")
+        val calendar = Calendar.getInstance()
+        try {
+            calendar.set(
+                parts[0].toInt(),
+                parts[1].toInt() - 1,
+                parts[2].toInt()
+            )
+        } catch (_: Exception) {
+        }
+        DatePickerDialog(
+            this,
+            { _, year, month, day ->
+                dateText.text = String.format(
+                    Locale.getDefault(),
+                    "%04d-%02d-%02d",
+                    year,
+                    month + 1,
+                    day
+                )
+            },
+            calendar.get(Calendar.YEAR),
+            calendar.get(Calendar.MONTH),
+            calendar.get(Calendar.DAY_OF_MONTH)
+        ).show()
+    }
+
+    private fun saveDiary() {
+        val title = titleInput.text.toString().trim()
+        val body = bodyInput.text.toString().trim()
+        if (title.isBlank() && body.isBlank()) {
+            Toast.makeText(
+                this,
+                "제목이나 내용을 입력해 주세요.",
+                Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
+        val id = selectedId ?: System.currentTimeMillis()
+        val item = DiaryEntry(
+            id,
+            dateText.text.toString(),
+            title,
+            body,
+            selectedMood
+        )
+        val index = entries.indexOfFirst { it.id == id }
+        if (index >= 0) {
+            entries[index] = item
+        } else {
+            entries.add(item)
+        }
+        entries.sortByDescending { it.id }
+        persistEntries()
+        selectedId = id
+        Toast.makeText(
+            this,
+            "일기가 저장되었습니다.",
+            Toast.LENGTH_SHORT
+        ).show()
+        currentMode = 0
+        showScreen()
+    }
+
+    private fun deleteDiary(item: DiaryEntry) {
+        AlertDialog.Builder(this)
+            .setMessage("이 일기를 삭제할까요?")
+            .setNegativeButton("취소", null)
+            .setPositiveButton("삭제") { _, _ ->
+                entries.removeAll { it.id == item.id }
+                persistEntries()
+                selectedId = null
+                showScreen()
+                Toast.makeText(
+                    this,
+                    "일기를 삭제했습니다.",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+            .show()
+    }
+
+    private fun formatDateWithWeekday(value: String): String {
+        return try {
+            val date = SimpleDateFormat(
+                "yyyy-MM-dd",
+                Locale.getDefault()
+            ).parse(value) ?: return value
+            SimpleDateFormat(
+                "yyyy.MM.dd (E)",
+                Locale.getDefault()
+            ).format(date)
+        } catch (_: Exception) {
+            value
+        }
+    }
+
+    private fun persistEntries() {
+        try {
+            val array = JSONArray()
+            entries.forEach { item ->
+                array.put(
+                    JSONObject().apply {
+                        put("id", item.id)
+                        put("date", item.date)
+                        put("title", item.title)
+                        put("body", item.body)
+                        put("mood", item.mood)
+                    }
+                )
+            }
+            prefs.edit().putString("entries", array.toString()).apply()
+            try {
+                publicDiaryEntriesFile().writeText(
+                    JSONObject().put("entries", array).toString(),
+                    Charsets.UTF_8
+                )
+            } catch (_: Exception) {
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun parseEntriesJson(raw: String)
