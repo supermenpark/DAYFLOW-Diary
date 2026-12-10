@@ -1,0 +1,37 @@
+
+name: Generate DAYFLOW Diary Signing Key
+
+on:
+  workflow_dispatch:
+
+jobs:
+  generate-key:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Generate signing key
+        run: |
+          mkdir -p signing
+          PASSWORD=$(openssl rand -hex 24)
+
+          keytool -genkeypair -v \
+            -keystore signing/dayflow-upload.jks \
+            -storetype JKS \
+            -storepass "$PASSWORD" \
+            -keypass "$PASSWORD" \
+            -alias dayflow \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=DAYFLOW Diary"
+
+          echo "KEY_ALIAS=dayflow" > signing/signing-info.txt
+          echo "KEY_PASSWORD=$PASSWORD" >> signing/signing-info.txt
+          echo "STORE_PASSWORD=$PASSWORD" >> signing/signing-info.txt
+
+      - name: Upload signing key
+        uses: actions/upload-artifact@v4
+        with:
+          name: DAYFLOW-Diary-Signing-Key
+          path: signing/
+          retention-days: 90
