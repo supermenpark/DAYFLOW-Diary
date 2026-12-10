@@ -43,4 +43,10 @@ dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("com.google.android.material:material:1.12.0")
+
+    // 지문 및 생체 인증
+    implementation("androidx.biometric:biometric:1.1.0")
+
+    // 사진 EXIF 및 회전 정보 처리
+    implementation("androidx.exifinterface:exifinterface:1.3.7")
 }
