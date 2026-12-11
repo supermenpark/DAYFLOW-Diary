@@ -134,14 +134,16 @@ class MainActivity : FragmentActivity() {
             setShadowLayer(4f, 0f, 1f, Color.argb(120, 42, 31, 12))
         }
 
-        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+                override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
             super.onSizeChanged(w, h, oldw, oldh)
             if (w > 0 && h > 0) {
-                val deepGold = Color.rgb(168, 126, 48)
-                val richGold = Color.rgb(225, 190, 108)
-                val brightGold = Color.rgb(255, 238, 178)
+                setTextColor(Color.WHITE)
+                val deepGold = Color.rgb(212, 166, 70)
+                val richGold = Color.rgb(242, 205, 112)
+                val brightGold = Color.rgb(255, 240, 180)
                 goldShader = LinearGradient(
-                    0f, 0f, 0f, h.toFloat(),
+                    0f, paddingTop.toFloat(),
+                    0f, (h - paddingBottom).toFloat(),
                     intArrayOf(brightGold, richGold, deepGold, richGold),
                     floatArrayOf(0.0f, 0.35f, 0.75f, 1.0f),
                     Shader.TileMode.MIRROR
@@ -149,7 +151,7 @@ class MainActivity : FragmentActivity() {
                 paint.shader = goldShader
                 updateShaderTransform()
             }
-        }
+                }
 
         private fun updateShaderTransform() {
             val h = height.toFloat()
