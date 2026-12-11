@@ -162,55 +162,8 @@ class MainActivity : FragmentActivity() {
         }
         }
 
-                override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-            super.onSizeChanged(w, h, oldw, oldh)
-            if (w > 0 && h > 0) {
-                setTextColor(Color.WHITE)
-                val deepGold = Color.rgb(212, 166, 70)
-                val richGold = Color.rgb(242, 205, 112)
-                val brightGold = Color.rgb(255, 240, 180)
-                goldShader = LinearGradient(
-                    0f, paddingTop.toFloat(),
-                    0f, (h - paddingBottom).toFloat(),
-                    intArrayOf(brightGold, richGold, deepGold, richGold),
-                    floatArrayOf(0.0f, 0.35f, 0.75f, 1.0f),
-                    Shader.TileMode.MIRROR
-                )
-                paint.shader = goldShader
-                updateShaderTransform()
-            }
-                }
-
-        private fun updateShaderTransform() {
-            val h = height.toFloat()
-            if (h <= 0f || goldShader == null) return
-            val shift = (shimmerProgress - 0.5f) * (h * 0.45f)
-            val scale = 1.0f + ((shimmerProgress - 0.5f) * 0.08f)
-            shaderMatrix.reset()
-            shaderMatrix.setScale(1.0f, scale, width / 2f, height / 2f)
-            shaderMatrix.postTranslate(0f, shift)
-            goldShader?.setLocalMatrix(shaderMatrix)
-        }
-
-        override fun onDraw(canvas: Canvas) {
-            if (goldShader != null && paint.shader == null) paint.shader = goldShader
-            super.onDraw(canvas)
-        }
-
-        override fun onAttachedToWindow() {
-            super.onAttachedToWindow()
-            if (!shimmerAnimator.isStarted) shimmerAnimator.start()
-        }
-
-        override fun onDetachedFromWindow() {
-            shimmerAnimator.cancel()
-            super.onDetachedFromWindow()
-        }
-
-        fun stopAnimation() {
-            shimmerAnimator.cancel()
-        }
-    }
+                
+        
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
