@@ -112,26 +112,54 @@ class MainActivity : FragmentActivity() {
     )
 
     // 타이틀 전용 금빛 애니메이션
-    private class GoldShimmerTextView(context: Context) : TextView(context) {
-        private val shaderMatrix = Matrix()
+        private class GoldShimmerTextView(context: Context) : TextView(context) {
+        private val matrixMove = Matrix()
         private var goldShader: LinearGradient? = null
-        private var shimmerProgress = 0.5f
 
-        private val shimmerAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 4200L
+        private val animator = ValueAnimator.ofFloat(-1f, 1f).apply {
+            duration = 2600L
             repeatCount = ValueAnimator.INFINITE
-            repeatMode = ValueAnimator.REVERSE
-            interpolator = AccelerateDecelerateInterpolator()
-            addUpdateListener { anim ->
-                shimmerProgress = anim.animatedValue as Float
-                updateShaderTransform()
+            interpolator = android.view.animation.LinearInterpolator()
+            addUpdateListener {
+                matrixMove.setTranslate(width * (it.animatedValue as Float), 0f)
+                goldShader?.setLocalMatrix(matrixMove)
                 invalidate()
             }
         }
 
         init {
             typeface = Typeface.create("serif", Typeface.BOLD)
-            setShadowLayer(4f, 0f, 1f, Color.argb(120, 42, 31, 12))
+            setTextColor(Color.WHITE)
+            setShadowLayer(8f, 0f, 0f, Color.argb(150, 255, 205, 90))
+        }
+
+        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+            super.onSizeChanged(w, h, oldw, oldh)
+            if (w <= 0) return
+            val gold = Color.rgb(218, 170, 70)
+            val light = Color.rgb(255, 252, 225)
+            goldShader = LinearGradient(
+                0f, 0f, w.toFloat(), h * 0.5f,
+                intArrayOf(gold, gold, light, gold, gold),
+                floatArrayOf(0f, 0.35f, 0.5f, 0.65f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            paint.shader = goldShader
+        }
+
+        override fun onAttachedToWindow() {
+            super.onAttachedToWindow()
+            if (!animator.isStarted) animator.start()
+        }
+
+        override fun onDetachedFromWindow() {
+            animator.cancel()
+            super.onDetachedFromWindow()
+        }
+
+        fun stopAnimation() {
+            animator.cancel()
+        }
         }
 
                 override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
