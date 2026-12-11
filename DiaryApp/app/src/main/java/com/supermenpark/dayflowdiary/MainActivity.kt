@@ -1563,7 +1563,9 @@ class MainActivity : FragmentActivity() {
                     }
                 )
             }
-            prefs.edit().putString("entries", array.toString()).apply()            try {
+                        prefs.edit().putString("entries", array.toString()).apply()
+
+            try {
                 publicDiaryEntriesFile().writeText(
                     JSONObject().put("entries", array).toString(),
                     Charsets.UTF_8
