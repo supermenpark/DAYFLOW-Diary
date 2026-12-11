@@ -1559,7 +1559,7 @@ class MainActivity : FragmentActivity() {
         while (format.format(day.time) in dates) {
             count++
             day.add(Calendar.DATE, -1)
-        }
+        
         return if (count > 0) "연속 ${count}일째 기록 중이에요." else "오늘부터 다시 기록해 볼까요?"
     }
 
