@@ -1028,12 +1028,14 @@ class MainActivity : FragmentActivity() {
         selectedId = editEntry?.id
         selectedMood = editEntry?.mood ?: "차분함"
 
-        target.addView(GoldShimmerTextView(this).apply {
+                target.addView(GoldShimmerTextView(this).apply {
             text = "TODAY'S DIARY"
             textSize = 23f
             letterSpacing = 0.08f
-            setPadding(dp(4), dp(8), dp(4), dp(5))
-        })
+            gravity = Gravity.CENTER
+            background = rounded(drawerColor, 12)
+            setPadding(dp(10), dp(14), dp(10), dp(14))
+        }, spaced(10))
         val gray = Color.rgb(133, 119, 99)
         target.addView(label("오늘의 순간을 천천히 기록해 보세요.", 13f, gray))
         diaryWeatherText = label("📍 지역 확인 중 · 날씨 확인 중", 12f, gray)
