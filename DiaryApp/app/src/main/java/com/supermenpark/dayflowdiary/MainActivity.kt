@@ -1550,20 +1550,28 @@ class MainActivity : FragmentActivity() {
     private fun today(): String =
         SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
 
-    private fun diaryStreakMessage(): String {
+        private fun diaryStreakMessage(): String {
         val dates = entries.map { it.date }.toSet()
         val format = SimpleDateFormat("yyyy-MM-dd", Locale.US)
         val day = Calendar.getInstance()
-        if (today() !in dates) day.add(Calendar.DATE, -1)
+
+        if (today() !in dates) {
+            day.add(Calendar.DATE, -1)
+        }
+
         var count = 0
+
         while (format.format(day.time) in dates) {
             count++
             day.add(Calendar.DATE, -1)
-        
-        return if (count > 0) "연속 ${count}일째 기록 중이에요." else "오늘부터 다시 기록해 볼까요?"
-    }
+        }
 
-    // ───────── 위치 및 날씨 ─────────
+        return if (count > 0) {
+            "연속 ${count}일째 기록 중이에요."
+        } else {
+            "오늘부터 다시 기록해 볼까요?"
+        }
+        }
 
     private fun hasLocationPermission(): Boolean =
         checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) ==
