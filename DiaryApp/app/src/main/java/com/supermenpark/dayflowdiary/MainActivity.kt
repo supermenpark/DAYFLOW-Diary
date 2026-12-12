@@ -32,7 +32,6 @@ import android.text.TextWatcher
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
-import android.view.animation.AccelerateDecelerateInterpolator
 import android.widget.*
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
@@ -111,8 +110,8 @@ class MainActivity : FragmentActivity() {
         val mood: String = "차분함"
     )
 
-    // 타이틀 전용 금빛 애니메이션
-        private class GoldShimmerTextView(context: Context) : TextView(context) {
+    // 글자 위로 금빛 빛줄기가 흐르는 타이틀
+    private class GoldShimmerTextView(context: Context) : TextView(context) {
         private val matrixMove = Matrix()
         private var goldShader: LinearGradient? = null
 
@@ -160,10 +159,69 @@ class MainActivity : FragmentActivity() {
         fun stopAnimation() {
             animator.cancel()
         }
+    }
+
+    // 테두리를 따라 금빛이 도는 박스
+    private class GoldBorderBox(
+        context: Context,
+        private val radiusPx: Float,
+        private val strokePx: Float
+    ) : FrameLayout(context) {
+        private val borderPaint =
+            android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                style = android.graphics.Paint.Style.STROKE
+                strokeWidth = strokePx
+            }
+        private val rect = android.graphics.RectF()
+        private val rotate = Matrix()
+        private var sweep: android.graphics.SweepGradient? = null
+
+        private val animator = ValueAnimator.ofFloat(0f, 360f).apply {
+            duration = 3600L
+            repeatCount = ValueAnimator.INFINITE
+            interpolator = android.view.animation.LinearInterpolator()
+            addUpdateListener {
+                rotate.setRotate(it.animatedValue as Float, width / 2f, height / 2f)
+                sweep?.setLocalMatrix(rotate)
+                invalidate()
+            }
         }
 
-                
-        
+        init {
+            setWillNotDraw(false)
+        }
+
+        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+            super.onSizeChanged(w, h, oldw, oldh)
+            if (w <= 0 || h <= 0) return
+            val dark = Color.rgb(176, 134, 52)
+            val gold = Color.rgb(222, 175, 75)
+            val light = Color.rgb(255, 246, 200)
+            sweep = android.graphics.SweepGradient(
+                w / 2f, h / 2f,
+                intArrayOf(dark, gold, light, gold, dark, dark),
+                floatArrayOf(0f, 0.25f, 0.35f, 0.45f, 0.7f, 1f)
+            )
+            borderPaint.shader = sweep
+            val half = strokePx / 2f
+            rect.set(half, half, w - half, h - half)
+        }
+
+        override fun dispatchDraw(canvas: Canvas) {
+            super.dispatchDraw(canvas)
+            canvas.drawRoundRect(rect, radiusPx, radiusPx, borderPaint)
+        }
+
+        override fun onAttachedToWindow() {
+            super.onAttachedToWindow()
+            if (!animator.isStarted) animator.start()
+        }
+
+        override fun onDetachedFromWindow() {
+            animator.cancel()
+            super.onDetachedFromWindow()
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -1011,14 +1069,23 @@ class MainActivity : FragmentActivity() {
         selectedId = editEntry?.id
         selectedMood = editEntry?.mood ?: "차분함"
 
-                target.addView(GoldShimmerTextView(this).apply {
-            text = "TODAY'S DIARY"
-            textSize = 23f
-            letterSpacing = 0.08f
-            gravity = Gravity.CENTER
-            background = rounded(drawerColor, 12)
-            setPadding(dp(10), dp(14), dp(10), dp(14))
-        }, spaced(10))
+        target.addView(
+            GoldBorderBox(this, dp(12).toFloat(), dp(2).toFloat()).apply {
+                background = rounded(drawerColor, 12)
+                addView(
+                    GoldShimmerTextView(this@MainActivity).apply {
+                        text = "TODAY'S DIARY"
+                        textSize = 23f
+                        letterSpacing = 0.08f
+                        gravity = Gravity.CENTER
+                        setPadding(dp(10), dp(14), dp(10), dp(14))
+                    },
+                    FrameLayout.LayoutParams(-1, -2)
+                )
+            },
+            spaced(10)
+        )
+
         val gray = Color.rgb(133, 119, 99)
         target.addView(label("오늘의 순간을 천천히 기록해 보세요.", 13f, gray))
         diaryWeatherText = label("📍 지역 확인 중 · 날씨 확인 중", 12f, gray)
@@ -1043,7 +1110,6 @@ class MainActivity : FragmentActivity() {
                 setTextColor(if (selectedMood == mood) Color.WHITE else ink)
                 background = if (selectedMood == mood) metallicOlive(18) else softSilver(18)
                 setOnClickListener {
-                    // 화면을 다시 만들지 않아 입력 중인 글이 유지됩니다.
                     selectedMood = mood
                     for (i in 0 until moodRow.childCount) {
                         val chip = moodRow.getChildAt(i) as TextView
@@ -1503,28 +1569,20 @@ class MainActivity : FragmentActivity() {
     private fun today(): String =
         SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
 
-        private fun diaryStreakMessage(): String {
+    private fun diaryStreakMessage(): String {
         val dates = entries.map { it.date }.toSet()
         val format = SimpleDateFormat("yyyy-MM-dd", Locale.US)
         val day = Calendar.getInstance()
-
-        if (today() !in dates) {
-            day.add(Calendar.DATE, -1)
-        }
-
+        if (today() !in dates) day.add(Calendar.DATE, -1)
         var count = 0
-
         while (format.format(day.time) in dates) {
             count++
             day.add(Calendar.DATE, -1)
         }
+        return if (count > 0) "연속 ${count}일째 기록 중이에요." else "오늘부터 다시 기록해 볼까요?"
+    }
 
-        return if (count > 0) {
-            "연속 ${count}일째 기록 중이에요."
-        } else {
-            "오늘부터 다시 기록해 볼까요?"
-        }
-        }
+    // ───────── 위치 및 날씨 ─────────
 
     private fun hasLocationPermission(): Boolean =
         checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) ==
@@ -1618,27 +1676,4 @@ class MainActivity : FragmentActivity() {
     // ───────── 공통 디자인 ─────────
 
     private fun toast(message: String) {
-        Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
-    }
-
-    private fun dp(value: Int): Int =
-        (value * resources.displayMetrics.density).toInt()
-
-    private fun rounded(color: Int, radius: Int) = GradientDrawable().apply {
-        setColor(color)
-        cornerRadius = dp(radius).toFloat()
-    }
-
-    private fun gradient(radius: Int, vararg colors: Int) =
-        GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, colors).apply {
-            cornerRadius = dp(radius).toFloat()
-        }
-
-    private fun metallicOlive(radius: Int) =
-        gradient(radius, Color.rgb(150, 148, 105), Color.rgb(102, 103, 69)).apply {
-            setStroke(dp(1), Color.rgb(181, 166, 119))
-        }
-
-    private fun softSilver(radius: Int) =
-        gradient(radius, Color.rgb(251, 249, 244), Color.rgb(218, 213, 202))
-}
+        Toast.makeText(this, me
