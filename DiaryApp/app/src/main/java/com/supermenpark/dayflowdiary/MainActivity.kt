@@ -1675,5 +1675,28 @@ class MainActivity : FragmentActivity() {
 
     // ───────── 공통 디자인 ─────────
 
-    private fun toast(message: String) {
-        Toast.makeText(this, me
+        private fun toast(message: String) {
+        Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+    }
+
+    private fun dp(value: Int): Int =
+        (value * resources.displayMetrics.density).toInt()
+
+    private fun rounded(color: Int, radius: Int) = GradientDrawable().apply {
+        setColor(color)
+        cornerRadius = dp(radius).toFloat()
+    }
+
+    private fun gradient(radius: Int, vararg colors: Int) =
+        GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, colors).apply {
+            cornerRadius = dp(radius).toFloat()
+        }
+
+    private fun metallicOlive(radius: Int) =
+        gradient(radius, Color.rgb(150, 148, 105), Color.rgb(102, 103, 69)).apply {
+            setStroke(dp(1), Color.rgb(181, 166, 119))
+        }
+
+    private fun softSilver(radius: Int) =
+        gradient(radius, Color.rgb(251, 249, 244), Color.rgb(218, 213, 202))
+}
