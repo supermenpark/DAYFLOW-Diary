@@ -110,21 +110,11 @@ class MainActivity : FragmentActivity() {
         val mood: String = "차분함"
     )
 
+    
     // 글자 위로 금빛 빛줄기가 흐르는 타이틀
     private class GoldShimmerTextView(context: Context) : TextView(context) {
         private val matrixMove = Matrix()
         private var goldShader: LinearGradient? = null
-
-        private val animator = ValueAnimator.ofFloat(-1f, 1f).apply {
-            duration = 2600L
-            repeatCount = ValueAnimator.INFINITE
-            interpolator = android.view.animation.LinearInterpolator()
-            addUpdateListener {
-                matrixMove.setTranslate(width * (it.animatedValue as Float), 0f)
-                goldShader?.setLocalMatrix(matrixMove)
-                invalidate()
-            }
-        }
 
         init {
             typeface = Typeface.create("serif", Typeface.BOLD)
@@ -143,22 +133,21 @@ class MainActivity : FragmentActivity() {
                 floatArrayOf(0f, 0.35f, 0.5f, 0.65f, 1f),
                 Shader.TileMode.CLAMP
             )
-            paint.shader = goldShader
         }
 
-        override fun onAttachedToWindow() {
-            super.onAttachedToWindow()
-            if (!animator.isStarted) animator.start()
+        override fun onDraw(canvas: Canvas) {
+            val shader = goldShader
+            if (shader != null) {
+                val t = (android.os.SystemClock.uptimeMillis() % 2600L) / 2600f * 2f - 1f
+                matrixMove.setTranslate(width * t, 0f)
+                shader.setLocalMatrix(matrixMove)
+                paint.shader = shader
+            }
+            super.onDraw(canvas)
+            if (isAttachedToWindow) postInvalidateOnAnimation()
         }
 
-        override fun onDetachedFromWindow() {
-            animator.cancel()
-            super.onDetachedFromWindow()
-        }
-
-        fun stopAnimation() {
-            animator.cancel()
-        }
+        fun stopAnimation() {}
     }
 
     // 테두리를 따라 금빛이 도는 박스
@@ -176,21 +165,35 @@ class MainActivity : FragmentActivity() {
         private val rotate = Matrix()
         private var sweep: android.graphics.SweepGradient? = null
 
-        private val animator = ValueAnimator.ofFloat(0f, 360f).apply {
-            duration = 3600L
-            repeatCount = ValueAnimator.INFINITE
-            interpolator = android.view.animation.LinearInterpolator()
-            addUpdateListener {
-                rotate.setRotate(it.animatedValue as Float, width / 2f, height / 2f)
-                sweep?.setLocalMatrix(rotate)
-                invalidate()
-            }
-        }
-
         init {
             setWillNotDraw(false)
         }
 
+        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+            super.onSizeChanged(w, h, oldw, oldh)
+            if (w <= 0 || h <= 0) return
+            val dark = Color.rgb(150, 112, 40)
+            val gold = Color.rgb(222, 175, 75)
+            val light = Color.rgb(255, 246, 200)
+            sweep = android.graphics.SweepGradient(
+                w / 2f, h / 2f,
+                intArrayOf(dark, gold, light, gold, dark, dark),
+                floatArrayOf(0f, 0.2f, 0.3f, 0.4f, 0.6f, 1f)
+            )
+            borderPaint.shader = sweep
+            val half = strokePx / 2f
+            rect.set(half, half, w - half, h - half)
+        }
+
+        override fun dispatchDraw(canvas: Canvas) {
+            super.dispatchDraw(canvas)
+            val angle = (android.os.SystemClock.uptimeMillis() % 3600L) / 3600f * 360f
+            rotate.setRotate(angle, width / 2f, height / 2f)
+            sweep?.setLocalMatrix(rotate)
+            canvas.drawRoundRect(rect, radiusPx, radiusPx, borderPaint)
+            if (isAttachedToWindow) postInvalidateOnAnimation()
+        }
+    }
         override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
             super.onSizeChanged(w, h, oldw, oldh)
             if (w <= 0 || h <= 0) return
