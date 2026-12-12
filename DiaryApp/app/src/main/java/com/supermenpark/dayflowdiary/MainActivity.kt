@@ -111,7 +111,7 @@ class MainActivity : FragmentActivity() {
     )
 
     
-    // 글자 위로 금빛 빛줄기가 흐르는 타이틀
+         // 글자 위로 금빛 빛줄기가 흐르는 타이틀
     private class GoldShimmerTextView(context: Context) : TextView(context) {
         private val matrixMove = Matrix()
         private var goldShader: LinearGradient? = null
@@ -170,6 +170,30 @@ class MainActivity : FragmentActivity() {
         }
 
         override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+            super.onSizeChanged(w, h, oldw, oldh)
+            if (w <= 0 || h <= 0) return
+            val dark = Color.rgb(150, 112, 40)
+            val gold = Color.rgb(222, 175, 75)
+            val light = Color.rgb(255, 246, 200)
+            sweep = android.graphics.SweepGradient(
+                w / 2f, h / 2f,
+                intArrayOf(dark, gold, light, gold, dark, dark),
+                floatArrayOf(0f, 0.2f, 0.3f, 0.4f, 0.6f, 1f)
+            )
+            borderPaint.shader = sweep
+            val half = strokePx / 2f
+            rect.set(half, half, w - half, h - half)
+        }
+
+        override fun dispatchDraw(canvas: Canvas) {
+            super.dispatchDraw(canvas)
+            val angle = (android.os.SystemClock.uptimeMillis() % 3600L) / 3600f * 360f
+            rotate.setRotate(angle, width / 2f, height / 2f)
+            sweep?.setLocalMatrix(rotate)
+            canvas.drawRoundRect(rect, radiusPx, radiusPx, borderPaint)
+            if (isAttachedToWindow) postInvalidateOnAnimation()
+        }
+    }      override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
             super.onSizeChanged(w, h, oldw, oldh)
             if (w <= 0 || h <= 0) return
             val dark = Color.rgb(150, 112, 40)
