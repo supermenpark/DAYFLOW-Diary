@@ -109,7 +109,7 @@ class MainActivity : FragmentActivity() {
         val mood: String = "차분함"
     )
 
-    // 글자 위로 금빛 빛줄기가 흐르는 타이틀
+    // 글자 위로 샴페인 골드 빛줄기가 흐르는 타이틀
     private class GoldShimmerTextView(context: Context) : TextView(context) {
         private val matrixMove = Matrix()
         private var goldShader: LinearGradient? = null
@@ -117,18 +117,21 @@ class MainActivity : FragmentActivity() {
         init {
             typeface = Typeface.create("serif", Typeface.BOLD)
             setTextColor(Color.WHITE)
-            setShadowLayer(8f, 0f, 0f, Color.argb(150, 255, 205, 90))
+            setShadowLayer(9f, 0f, 1f, Color.argb(175, 255, 205, 90))
         }
 
         override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
             super.onSizeChanged(w, h, oldw, oldh)
             if (w <= 0) return
-            val gold = Color.rgb(218, 170, 70)
-            val light = Color.rgb(255, 252, 225)
+
+            val deepGold = Color.rgb(173, 119, 30)
+            val gold = Color.rgb(226, 174, 63)
+            val light = Color.rgb(255, 252, 220)
+
             goldShader = LinearGradient(
                 0f, 0f, w.toFloat(), h * 0.5f,
-                intArrayOf(gold, gold, light, gold, gold),
-                floatArrayOf(0f, 0.35f, 0.5f, 0.65f, 1f),
+                intArrayOf(deepGold, gold, light, gold, deepGold),
+                floatArrayOf(0f, 0.38f, 0.5f, 0.62f, 1f),
                 Shader.TileMode.CLAMP
             )
         }
@@ -148,7 +151,7 @@ class MainActivity : FragmentActivity() {
         fun stopAnimation() {}
     }
 
-    // 테두리를 따라 금빛이 도는 박스
+    // 테두리를 따라 금빛이 흐르는 애니메이션 박스
     private class GoldBorderBox(
         context: Context,
         private val radiusPx: Float,
@@ -170,13 +173,15 @@ class MainActivity : FragmentActivity() {
         override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
             super.onSizeChanged(w, h, oldw, oldh)
             if (w <= 0 || h <= 0) return
-            val dark = Color.rgb(150, 112, 40)
-            val gold = Color.rgb(222, 175, 75)
-            val light = Color.rgb(255, 246, 200)
+
+            val dark = Color.rgb(125, 82, 20)
+            val gold = Color.rgb(232, 177, 63)
+            val light = Color.rgb(255, 252, 214)
+
             sweep = android.graphics.SweepGradient(
                 w / 2f, h / 2f,
                 intArrayOf(dark, gold, light, gold, dark, dark),
-                floatArrayOf(0f, 0.2f, 0.3f, 0.4f, 0.6f, 1f)
+                floatArrayOf(0f, 0.18f, 0.28f, 0.38f, 0.58f, 1f)
             )
             borderPaint.shader = sweep
             val half = strokePx / 2f
@@ -185,7 +190,8 @@ class MainActivity : FragmentActivity() {
 
         override fun dispatchDraw(canvas: Canvas) {
             super.dispatchDraw(canvas)
-            val angle = (android.os.SystemClock.uptimeMillis() % 3600L) / 3600f * 360f
+            val angle =
+                (android.os.SystemClock.uptimeMillis() % 3000L) / 3000f * 360f
             rotate.setRotate(angle, width / 2f, height / 2f)
             sweep?.setLocalMatrix(rotate)
             canvas.drawRoundRect(rect, radiusPx, radiusPx, borderPaint)
@@ -761,6 +767,15 @@ class MainActivity : FragmentActivity() {
         if (!isAuthenticated) return
         drawerOpen = false
         lockCover = null
+
+        window.statusBarColor = Color.rgb(92, 78, 48)
+        window.navigationBarColor = Color.rgb(248, 245, 237)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            window.decorView.systemUiVisibility =
+                window.decorView.systemUiVisibility and
+                    View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv()
+        }
+
         root = FrameLayout(this).apply { setBackgroundColor(pageBackground) }
         val app = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -769,9 +784,17 @@ class MainActivity : FragmentActivity() {
         root.addView(app, FrameLayout.LayoutParams(-1, -1))
 
         val banner = FrameLayout(this).apply {
-            background = rounded(Color.rgb(115, 125, 104), 14)
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.rgb(92, 91, 67), Color.rgb(55, 61, 48))
+            ).apply {
+                cornerRadius = dp(16).toFloat()
+                setStroke(dp(2), Color.rgb(190, 151, 73))
+            }
             clipToOutline = true
+            elevation = dp(4).toFloat()
         }
+
         val bannerImage = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
             setBackgroundColor(Color.rgb(115, 125, 104))
@@ -793,6 +816,7 @@ class MainActivity : FragmentActivity() {
             maxLines = 2
             setShadowLayer(6f, 0f, 2f, Color.BLACK)
         }, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER))
+
         app.addView(banner, LinearLayout.LayoutParams(-1, dp(180)).apply {
             setMargins(dp(18), dp(12), dp(18), dp(12))
         })
@@ -803,22 +827,36 @@ class MainActivity : FragmentActivity() {
             gravity = Gravity.CENTER
             setPadding(dp(10), dp(5), dp(10), dp(12))
         }
-        listOf("일기 쓰기", "세로 메모지", "포스트잇 모아보기").forEachIndexed { index, label ->
+
+        val menuLabels = listOf(
+            "✎  일기 쓰기",
+            "▤  세로 메모지",
+            "◆  포스트잇 모아보기"
+        )
+
+        menuLabels.forEachIndexed { index, label ->
             menu.addView(TextView(this).apply {
                 text = label
-                textSize = 12f
+                textSize = 12.5f
                 gravity = Gravity.CENTER
-                setPadding(dp(8), dp(12), dp(8), dp(12))
+                setTypeface(typeface, Typeface.BOLD)
+                setPadding(dp(5), dp(10), dp(5), dp(10))
                 setTextColor(if (currentMode == index) Color.WHITE else ink)
-                background = if (currentMode == index) metallicOlive(12) else softSilver(12)
-                elevation = dp(3).toFloat()
+                background =
+                    if (currentMode == index) metallicOlive(14)
+                    else softSilver(14)
+                elevation = dp(if (currentMode == index) 6 else 4).toFloat()
+                setShadowLayer(
+                    1.2f, 0f, 1f,
+                    Color.argb(65, 255, 232, 180)
+                )
                 setOnClickListener {
                     currentMode = index
                     selectedPhotoUris.clear()
                     showScreen()
                 }
-            }, LinearLayout.LayoutParams(0, dp(43), 1f).apply {
-                setMargins(dp(3), 0, dp(3), 0)
+            }, LinearLayout.LayoutParams(0, dp(52), 1f).apply {
+                setMargins(dp(3), dp(2), dp(3), dp(5))
             })
         }
         app.addView(menu)
@@ -933,7 +971,8 @@ class MainActivity : FragmentActivity() {
                     setTextColor(Color.rgb(248, 240, 222))
                     setPadding(dp(14), dp(16), dp(14), dp(16))
                     background = rounded(
-                        if (currentMode == mode) Color.rgb(91, 78, 54) else Color.TRANSPARENT, 10
+                        if (currentMode == mode) Color.rgb(91, 78, 54)
+                        else Color.TRANSPARENT, 10
                     )
                     setOnClickListener {
                         currentMode = mode
@@ -961,11 +1000,12 @@ class MainActivity : FragmentActivity() {
 
         menuHandle = TextView(this).apply {
             text = "☰"
-            textSize = 22f
+            textSize = 24f
             gravity = Gravity.CENTER
-            setTextColor(Color.rgb(225, 195, 137))
-            background = rounded(drawerColor, 10)
-            elevation = dp(6).toFloat()
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(Color.rgb(244, 211, 143))
+            background = metallicOlive(12)
+            elevation = dp(8).toFloat()
             setOnClickListener { if (drawerOpen) closeDrawer() else openDrawer() }
         }
         root.addView(
@@ -1015,9 +1055,18 @@ class MainActivity : FragmentActivity() {
 
     private fun card() = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        background = rounded(paper, 12)
-        setPadding(dp(15), dp(12), dp(15), dp(12))
-        elevation = dp(2).toFloat()
+        background = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(
+                Color.rgb(255, 254, 248),
+                Color.rgb(247, 240, 222)
+            )
+        ).apply {
+            cornerRadius = dp(15).toFloat()
+            setStroke(dp(1), Color.rgb(225, 204, 158))
+        }
+        setPadding(dp(17), dp(13), dp(17), dp(13))
+        elevation = dp(3).toFloat()
     }
 
     private fun spaced(bottom: Int) = LinearLayout.LayoutParams(-1, -2).apply {
@@ -1040,15 +1089,30 @@ class MainActivity : FragmentActivity() {
         selectedMood = editEntry?.mood ?: "차분함"
 
         target.addView(
-            GoldBorderBox(this, dp(12).toFloat(), dp(2).toFloat()).apply {
-                background = rounded(drawerColor, 12)
+            GoldBorderBox(this, dp(15).toFloat(), dp(2.5f).toFloat()).apply {
+                background = GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM,
+                    intArrayOf(
+                        Color.rgb(83, 69, 43),
+                        Color.rgb(43, 37, 27),
+                        Color.rgb(69, 54, 32)
+                    )
+                ).apply {
+                    cornerRadius = dp(15).toFloat()
+                }
+                elevation = dp(5).toFloat()
+
                 addView(
                     GoldShimmerTextView(this@MainActivity).apply {
                         text = "TODAY'S DIARY"
-                        textSize = 23f
-                        letterSpacing = 0.08f
+                        textSize = 26f
+                        letterSpacing = 0.09f
                         gravity = Gravity.CENTER
-                        setPadding(dp(10), dp(14), dp(10), dp(14))
+                        setShadowLayer(
+                            10f, 0f, 1f,
+                            Color.rgb(255, 198, 83)
+                        )
+                        setPadding(dp(10), dp(17), dp(10), dp(17))
                     },
                     FrameLayout.LayoutParams(-1, -2)
                 )
@@ -1078,14 +1142,18 @@ class MainActivity : FragmentActivity() {
                 gravity = Gravity.CENTER
                 tag = mood
                 setTextColor(if (selectedMood == mood) Color.WHITE else ink)
-                background = if (selectedMood == mood) metallicOlive(18) else softSilver(18)
+                background =
+                    if (selectedMood == mood) metallicOlive(18)
+                    else softSilver(18)
+                elevation = dp(3).toFloat()
                 setOnClickListener {
                     selectedMood = mood
                     for (i in 0 until moodRow.childCount) {
                         val chip = moodRow.getChildAt(i) as TextView
                         val on = chip.tag == mood
                         chip.setTextColor(if (on) Color.WHITE else ink)
-                        chip.background = if (on) metallicOlive(18) else softSilver(18)
+                        chip.background =
+                            if (on) metallicOlive(18) else softSilver(18)
                     }
                 }
             }, LinearLayout.LayoutParams(0, dp(40), 1f).apply {
@@ -1105,7 +1173,10 @@ class MainActivity : FragmentActivity() {
 
         val bodyCard = card()
         bodyCard.addView(label("오늘의 이야기", 12f, accent))
-        bodyInput = input("오늘 있었던 일과 마음을 자유롭게 적어보세요.", editEntry?.body ?: "").apply {
+        bodyInput = input(
+            "오늘 있었던 일과 마음을 자유롭게 적어보세요.",
+            editEntry?.body ?: ""
+        ).apply {
             gravity = Gravity.TOP
             minLines = 10
             setLineSpacing(dp(5).toFloat(), 1.1f)
@@ -1117,7 +1188,7 @@ class MainActivity : FragmentActivity() {
             saveDiary()
         })
 
-        if (editEntry != null) {
+        if (editEntry != null) {        if (editEntry != null) {
             target.addView(TextView(this).apply {
                 text = "이 기록 삭제하기"
                 textSize = 13f
@@ -1129,7 +1200,9 @@ class MainActivity : FragmentActivity() {
             }, spaced(0))
         }
         refreshLocationWeather()
-    }    private fun showDatePicker() {
+    }
+
+    private fun showDatePicker() {
         val calendar = Calendar.getInstance()
         try {
             val p = dateText.text.toString().split("-")
@@ -1457,7 +1530,9 @@ class MainActivity : FragmentActivity() {
                     textSize = 14f
                     setTextColor(ink)
                     maxLines = if (postIt) 7 else 20
-                    background = rounded(if (postIt) Color.rgb(255, 236, 160) else paper, 12)
+                    background = rounded(
+                        if (postIt) Color.rgb(255, 236, 160) else paper, 12
+                    )
                     setPadding(dp(16), dp(16), dp(16), dp(16))
                     setOnClickListener { edit(item) }
                 }, LinearLayout.LayoutParams(-1, -2).apply {
@@ -1485,9 +1560,9 @@ class MainActivity : FragmentActivity() {
         setTextColor(Color.WHITE)
         typeface = Typeface.DEFAULT_BOLD
         textSize = 14f
-        background = metallicOlive(12)
-        setPadding(dp(10), dp(14), dp(10), dp(14))
-        elevation = dp(4).toFloat()
+        background = metallicOlive(14)
+        setPadding(dp(10), dp(15), dp(10), dp(15))
+        elevation = dp(5).toFloat()
         layoutParams = spaced(10)
         setOnClickListener { action() }
     }
@@ -1662,11 +1737,30 @@ class MainActivity : FragmentActivity() {
             cornerRadius = dp(radius).toFloat()
         }
 
+    // 입체적인 메탈릭 올리브 골드 버튼
     private fun metallicOlive(radius: Int) =
-        gradient(radius, Color.rgb(150, 148, 105), Color.rgb(102, 103, 69)).apply {
-            setStroke(dp(1), Color.rgb(181, 166, 119))
+        GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(
+                Color.rgb(190, 177, 111),
+                Color.rgb(133, 128, 76),
+                Color.rgb(83, 82, 48)
+            )
+        ).apply {
+            cornerRadius = dp(radius).toFloat()
+            setStroke(dp(2), Color.rgb(204, 174, 103))
         }
 
+    // 은은한 아이보리 실버 버튼
     private fun softSilver(radius: Int) =
-        gradient(radius, Color.rgb(251, 249, 244), Color.rgb(218, 213, 202))
+        GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(
+                Color.rgb(255, 254, 248),
+                Color.rgb(225, 219, 204)
+            )
+        ).apply {
+            cornerRadius = dp(radius).toFloat()
+            setStroke(dp(1), Color.rgb(224, 213, 187))
+        }
 }
