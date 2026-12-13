@@ -1082,7 +1082,34 @@ class MainActivity : FragmentActivity() {
         background = ColorDrawable(Color.TRANSPARENT)
         setPadding(0, dp(8), 0, dp(8))
     }
+    private fun memoryCard(): View? {
+        val now = today()
+        val md = now.substring(5)
+        val thisYear = now.substring(0, 4).toIntOrNull() ?: return null
+        val past = entries.filter {
+            it.date.length == 10 && it.date.substring(5) == md &&
+                (it.date.substring(0, 4).toIntOrNull() ?: thisYear) < thisYear
+        }.sortedByDescending { it.date }.take(3)
+        if (past.isEmpty()) return null
 
+        val box = card()
+        box.addView(label("📖 지난 오늘의 기록", 13f, accent))
+        past.forEach { item ->
+            val years = thisYear - (item.date.substring(0, 4).toIntOrNull() ?: thisYear)
+            val body = item.body.replace("\n", " ")
+            box.addView(TextView(this).apply {
+                text = "${years}년 전 · ${item.mood}\n" +
+                    (if (item.title.isNotBlank()) item.title + "\n" else "") + body
+                textSize = 13f
+                setTextColor(ink)
+                maxLines = 4
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                setPadding(dp(5), dp(6), dp(5), dp(10))
+                setOnClickListener { edit(item) }
+            })
+        }
+        return box
+    }
     private fun buildDiary(target: LinearLayout, editEntry: DiaryEntry? = null) {
         target.removeAllViews()
         selectedId = editEntry?.id
@@ -1123,7 +1150,12 @@ class MainActivity : FragmentActivity() {
         val gray = Color.rgb(133, 119, 99)
         target.addView(label("오늘의 순간을 천천히 기록해 보세요.", 13f, gray))
         diaryWeatherText = label("📍 지역 확인 중 · 날씨 확인 중", 12f, gray)
+                diaryWeatherText = label("📍 지역 확인 중 · 날씨 확인 중", 12f, gray)
         target.addView(diaryWeatherText)
+
+        if (editEntry == null) {
+            memoryCard()?.let { target.addView(it, spaced(12)) }
+        }
 
         val dateCard = card()
         dateCard.addView(label("기록 날짜 (눌러서 변경)", 12f, accent))
