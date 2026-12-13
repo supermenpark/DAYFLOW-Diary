@@ -1,7 +1,6 @@
 package com.supermenpark.dayflowdiary
 
 import android.Manifest
-import android.animation.ValueAnimator
 import android.app.AlertDialog
 import android.app.DatePickerDialog
 import android.content.Context
@@ -110,47 +109,7 @@ class MainActivity : FragmentActivity() {
         val mood: String = "차분함"
     )
 
-    
-         // 글자 위로 금빛 빛줄기가 흐르는 타이틀
-    
-        private val matrixMove = Matrix()
-        private var goldShader: LinearGradient? = null
-
-        init {
-            typeface = Typeface.create("serif", Typeface.BOLD)
-            setTextColor(Color.WHITE)
-            setShadowLayer(8f, 0f, 0f, Color.argb(150, 255, 205, 90))
-        }
-
-        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-            super.onSizeChanged(w, h, oldw, oldh)
-            if (w <= 0) return
-            val gold = Color.rgb(218, 170, 70)
-            val light = Color.rgb(255, 252, 225)
-            goldShader = LinearGradient(
-                0f, 0f, w.toFloat(), h * 0.5f,
-                intArrayOf(gold, gold, light, gold, gold),
-                floatArrayOf(0f, 0.35f, 0.5f, 0.65f, 1f),
-                Shader.TileMode.CLAMP
-            )
-        }
-
-        override fun onDraw(canvas: Canvas) {
-            val shader = goldShader
-            if (shader != null) {
-                val t = (android.os.SystemClock.uptimeMillis() % 2600L) / 2600f * 2f - 1f
-                matrixMove.setTranslate(width * t, 0f)
-                shader.setLocalMatrix(matrixMove)
-                paint.shader = shader
-            }
-            super.onDraw(canvas)
-            if (isAttachedToWindow) postInvalidateOnAnimation()
-        }
-
-        fun stopAnimation() {}
-    }
-
-        // 글자 위로 금빛 빛줄기가 흐르는 타이틀
+    // 글자 위로 금빛 빛줄기가 흐르는 타이틀
     private class GoldShimmerTextView(context: Context) : TextView(context) {
         private val matrixMove = Matrix()
         private var goldShader: LinearGradient? = null
@@ -1531,7 +1490,9 @@ class MainActivity : FragmentActivity() {
         elevation = dp(4).toFloat()
         layoutParams = spaced(10)
         setOnClickListener { action() }
-    }    // ───────── 사진첩 ─────────
+    }
+
+    // ───────── 사진첩 ─────────
 
     private fun buildPhotoAlbum(target: LinearLayout) {
         target.removeAllViews()
@@ -1684,7 +1645,7 @@ class MainActivity : FragmentActivity() {
 
     // ───────── 공통 디자인 ─────────
 
-        private fun toast(message: String) {
+    private fun toast(message: String) {
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
     }
 
