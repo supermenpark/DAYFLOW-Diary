@@ -1531,9 +1531,7 @@ class MainActivity : FragmentActivity() {
         elevation = dp(4).toFloat()
         layoutParams = spaced(10)
         setOnClickListener { action() }
-    }
-
-    // ───────── 사진첩 ─────────
+    }    // ───────── 사진첩 ─────────
 
     private fun buildPhotoAlbum(target: LinearLayout) {
         target.removeAllViews()
