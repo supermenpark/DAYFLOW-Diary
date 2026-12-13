@@ -1089,7 +1089,7 @@ class MainActivity : FragmentActivity() {
         selectedMood = editEntry?.mood ?: "차분함"
 
         target.addView(
-            GoldBorderBox(this, dp(15).toFloat(), dp(2.5f).toFloat()).apply {
+            GoldBorderBox(this, dp(15).toFloat(), 2.5f * resources.displayMetrics.density).apply {
                 background = GradientDrawable(
                     GradientDrawable.Orientation.TOP_BOTTOM,
                     intArrayOf(
