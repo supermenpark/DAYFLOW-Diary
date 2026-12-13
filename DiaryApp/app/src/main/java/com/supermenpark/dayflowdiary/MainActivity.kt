@@ -112,7 +112,7 @@ class MainActivity : FragmentActivity() {
 
     
          // 글자 위로 금빛 빛줄기가 흐르는 타이틀
-    private class GoldShimmerTextView(context: Context) : TextView(context) {
+    
         private val matrixMove = Matrix()
         private var goldShader: LinearGradient? = null
 
