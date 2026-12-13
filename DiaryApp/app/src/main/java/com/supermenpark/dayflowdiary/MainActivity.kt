@@ -1188,7 +1188,7 @@ class MainActivity : FragmentActivity() {
             saveDiary()
         })
 
-        if (editEntry != null) {        if (editEntry != null) {
+        if (editEntry != null) {   
             target.addView(TextView(this).apply {
                 text = "이 기록 삭제하기"
                 textSize = 13f
