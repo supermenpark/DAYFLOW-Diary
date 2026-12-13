@@ -150,6 +150,45 @@ class MainActivity : FragmentActivity() {
         fun stopAnimation() {}
     }
 
+        // 글자 위로 금빛 빛줄기가 흐르는 타이틀
+    private class GoldShimmerTextView(context: Context) : TextView(context) {
+        private val matrixMove = Matrix()
+        private var goldShader: LinearGradient? = null
+
+        init {
+            typeface = Typeface.create("serif", Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            setShadowLayer(8f, 0f, 0f, Color.argb(150, 255, 205, 90))
+        }
+
+        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+            super.onSizeChanged(w, h, oldw, oldh)
+            if (w <= 0) return
+            val gold = Color.rgb(218, 170, 70)
+            val light = Color.rgb(255, 252, 225)
+            goldShader = LinearGradient(
+                0f, 0f, w.toFloat(), h * 0.5f,
+                intArrayOf(gold, gold, light, gold, gold),
+                floatArrayOf(0f, 0.35f, 0.5f, 0.65f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            val shader = goldShader
+            if (shader != null) {
+                val t = (android.os.SystemClock.uptimeMillis() % 2600L) / 2600f * 2f - 1f
+                matrixMove.setTranslate(width * t, 0f)
+                shader.setLocalMatrix(matrixMove)
+                paint.shader = shader
+            }
+            super.onDraw(canvas)
+            if (isAttachedToWindow) postInvalidateOnAnimation()
+        }
+
+        fun stopAnimation() {}
+    }
+
     // 테두리를 따라 금빛이 도는 박스
     private class GoldBorderBox(
         context: Context,
@@ -192,61 +231,6 @@ class MainActivity : FragmentActivity() {
             sweep?.setLocalMatrix(rotate)
             canvas.drawRoundRect(rect, radiusPx, radiusPx, borderPaint)
             if (isAttachedToWindow) postInvalidateOnAnimation()
-        }
-    }      override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-            super.onSizeChanged(w, h, oldw, oldh)
-            if (w <= 0 || h <= 0) return
-            val dark = Color.rgb(150, 112, 40)
-            val gold = Color.rgb(222, 175, 75)
-            val light = Color.rgb(255, 246, 200)
-            sweep = android.graphics.SweepGradient(
-                w / 2f, h / 2f,
-                intArrayOf(dark, gold, light, gold, dark, dark),
-                floatArrayOf(0f, 0.2f, 0.3f, 0.4f, 0.6f, 1f)
-            )
-            borderPaint.shader = sweep
-            val half = strokePx / 2f
-            rect.set(half, half, w - half, h - half)
-        }
-
-        override fun dispatchDraw(canvas: Canvas) {
-            super.dispatchDraw(canvas)
-            val angle = (android.os.SystemClock.uptimeMillis() % 3600L) / 3600f * 360f
-            rotate.setRotate(angle, width / 2f, height / 2f)
-            sweep?.setLocalMatrix(rotate)
-            canvas.drawRoundRect(rect, radiusPx, radiusPx, borderPaint)
-            if (isAttachedToWindow) postInvalidateOnAnimation()
-        }
-    }
-        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-            super.onSizeChanged(w, h, oldw, oldh)
-            if (w <= 0 || h <= 0) return
-            val dark = Color.rgb(176, 134, 52)
-            val gold = Color.rgb(222, 175, 75)
-            val light = Color.rgb(255, 246, 200)
-            sweep = android.graphics.SweepGradient(
-                w / 2f, h / 2f,
-                intArrayOf(dark, gold, light, gold, dark, dark),
-                floatArrayOf(0f, 0.25f, 0.35f, 0.45f, 0.7f, 1f)
-            )
-            borderPaint.shader = sweep
-            val half = strokePx / 2f
-            rect.set(half, half, w - half, h - half)
-        }
-
-        override fun dispatchDraw(canvas: Canvas) {
-            super.dispatchDraw(canvas)
-            canvas.drawRoundRect(rect, radiusPx, radiusPx, borderPaint)
-        }
-
-        override fun onAttachedToWindow() {
-            super.onAttachedToWindow()
-            if (!animator.isStarted) animator.start()
-        }
-
-        override fun onDetachedFromWindow() {
-            animator.cancel()
-            super.onDetachedFromWindow()
         }
     }
 
