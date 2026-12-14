@@ -1083,6 +1083,127 @@ class MainActivity : FragmentActivity() {
         setPadding(0, dp(8), 0, dp(8))
     }
     private fun memoryCard(): View? {
+            private var moodYear = Calendar.getInstance().get(Calendar.YEAR)
+
+    private fun moodColor(mood: String): Int = when (mood) {
+        "좋음" -> Color.rgb(240, 190, 60)
+        "설렘" -> Color.rgb(232, 126, 142)
+        "감사" -> Color.rgb(120, 168, 96)
+        "차분함" -> Color.rgb(110, 160, 190)
+        "피곤함" -> Color.rgb(150, 130, 170)
+        else -> Color.rgb(226, 219, 203)
+    }
+
+    private fun buildMoodYear(target: LinearLayout) {
+        target.removeAllViews()
+
+        val entryByDate = HashMap<String, DiaryEntry>()
+        entries.forEach { if (it.date !in entryByDate) entryByDate[it.date] = it }
+
+        fun arrow(label: String, delta: Int) = TextView(this).apply {
+            this.text = label
+            textSize = 18f
+            gravity = Gravity.CENTER
+            setTextColor(ink)
+            background = softSilver(12)
+            setOnClickListener {
+                moodYear += delta
+                buildMoodYear(target)
+            }
+        }
+
+        val head = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        head.addView(arrow("‹", -1), LinearLayout.LayoutParams(dp(40), dp(40)))
+        head.addView(TextView(this).apply {
+            text = "$moodYear 기분 달력"
+            textSize = 20f
+            typeface = Typeface.create("serif", Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setTextColor(ink)
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        head.addView(arrow("›", 1), LinearLayout.LayoutParams(dp(40), dp(40)))
+        target.addView(head, spaced(12))
+
+        val counts = LinkedHashMap<String, Int>()
+        moodOptions.forEach { counts[it] = 0 }
+        entryByDate.values.forEach {
+            if (it.date.startsWith("$moodYear-") && it.mood in counts) {
+                counts[it.mood] = (counts[it.mood] ?: 0) + 1
+            }
+        }
+
+        val legend = LinearLayout(this)
+        moodOptions.forEach { mood ->
+            val s = android.text.SpannableString("■ $mood ${counts[mood]}")
+            s.setSpan(
+                android.text.style.ForegroundColorSpan(moodColor(mood)),
+                0, 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
+            legend.addView(TextView(this).apply {
+                text = s
+                textSize = 11f
+                gravity = Gravity.CENTER
+                setTextColor(ink)
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+        }
+        target.addView(legend, spaced(12))
+
+        val gridCard = card()
+        val avail = resources.displayMetrics.widthPixels - dp(34) - dp(34) - dp(22)
+        val cell = maxOf(avail / 31 - 2, dp(7))
+        val todayKey = today()
+
+        for (m in 1..12) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            row.addView(TextView(this).apply {
+                text = m.toString()
+                textSize = 10f
+                gravity = Gravity.CENTER
+                setTextColor(accent)
+            }, LinearLayout.LayoutParams(dp(22), cell + 2))
+
+            val maxDay = Calendar.getInstance().apply {
+                set(moodYear, m - 1, 1, 12, 0, 0)
+            }.getActualMaximum(Calendar.DAY_OF_MONTH)
+
+            for (d in 1..31) {
+                val key = String.format(Locale.US, "%04d-%02d-%02d", moodYear, m, d)
+                val entry = entryByDate[key]
+                val box = View(this)
+                if (d <= maxDay) {
+                    box.background = GradientDrawable().apply {
+                        cornerRadius = dp(2).toFloat()
+                        setColor(
+                            if (entry != null) moodColor(entry.mood)
+                            else Color.rgb(232, 226, 211)
+                        )
+                        if (key == todayKey) setStroke(dp(1), ink)
+                    }
+                    if (entry != null) box.setOnClickListener { edit(entry) }
+                }
+                row.addView(box, LinearLayout.LayoutParams(cell, cell).apply {
+                    setMargins(1, 1, 1, 1)
+                })
+            }
+            gridCard.addView(row)
+        }
+        target.addView(gridCard, spaced(12))
+
+        val recorded = counts.values.sum()
+        val top = counts.maxByOrNull { it.value }
+        val summary = if (recorded == 0) {
+            "아직 ${moodYear}년 기록이 없어요."
+        } else {
+            "${moodYear}년에 ${recorded}일을 기록했고, 가장 많은 기분은 '${top?.key}'이에요."
+        }
+        target.addView(label(summary, 13f, accent))
+    }
         val now = today()
         val md = now.substring(5)
         val thisYear = now.substring(0, 4).toIntOrNull() ?: return null
