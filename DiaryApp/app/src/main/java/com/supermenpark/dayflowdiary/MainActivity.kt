@@ -1234,23 +1234,82 @@ class MainActivity : FragmentActivity() {
         refreshLocationWeather()
     }
 
-    private fun showDatePicker() {
-        val calendar = Calendar.getInstance()
+        private fun showDatePicker() {
+        val cal = Calendar.getInstance()
         try {
             val p = dateText.text.toString().split("-")
-            calendar.set(p[0].toInt(), p[1].toInt() - 1, p[2].toInt())
+            cal.set(p[0].toInt(), p[1].toInt() - 1, p[2].toInt())
         } catch (_: Exception) {
         }
-        DatePickerDialog(
-            this,
-            { _, year, month, day ->
-                dateText.text = String.format(Locale.US, "%04d-%02d-%02d", year, month + 1, day)
-            },
-            calendar.get(Calendar.YEAR),
-            calendar.get(Calendar.MONTH),
-            calendar.get(Calendar.DAY_OF_MONTH)
-        ).show()
-    }
+
+        fun daysIn(y: Int, m: Int): Int {
+            val c = Calendar.getInstance()
+            c.set(y, m - 1, 1, 12, 0, 0)
+            return c.getActualMaximum(Calendar.DAY_OF_MONTH)
+        }
+
+        val initY = cal.get(Calendar.YEAR)
+        val initM = cal.get(Calendar.MONTH) + 1
+        val initD = cal.get(Calendar.DAY_OF_MONTH)
+
+        val yearPicker = NumberPicker(this).apply {
+            minValue = 1950
+            maxValue = 2100
+            value = initY
+            wrapSelectorWheel = false
+        }
+        val monthPicker = NumberPicker(this).apply {
+            minValue = 1
+            maxValue = 12
+            value = initM
+            wrapSelectorWheel = true
+        }
+        val dayPicker = NumberPicker(this).apply {
+            minValue = 1
+            maxValue = daysIn(initY, initM)
+            value = initD.coerceIn(1, daysIn(initY, initM))
+            wrapSelectorWheel = true
+        }
+
+        fun syncDays() {
+            val maxD = daysIn(yearPicker.value, monthPicker.value)
+            dayPicker.maxValue = maxD
+            if (dayPicker.value > maxD) dayPicker.value = maxD
+        }
+        yearPicker.setOnValueChangedListener { _, _, _ -> syncDays() }
+        monthPicker.setOnValueChangedListener { _, _, _ -> syncDays() }
+
+        fun unit(text: String) = TextView(this).apply {
+            this.text = text
+            textSize = 15f
+            setTextColor(ink)
+            setPadding(dp(2), 0, dp(8), 0)
+        }
+
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(12), dp(12), dp(4))
+            addView(yearPicker)
+            addView(unit("년"))
+            addView(monthPicker)
+            addView(unit("월"))
+            addView(dayPicker)
+            addView(unit("일"))
+        }
+
+        AlertDialog.Builder(this)
+            .setTitle("기록 날짜 선택")
+            .setView(row)
+            .setPositiveButton("확인") { _, _ ->
+                dateText.text = String.format(
+                    Locale.US, "%04d-%02d-%02d",
+                    yearPicker.value, monthPicker.value, dayPicker.value
+                )
+            }
+            .setNegativeButton("취소", null)
+            .show()
+        }
 
     private fun saveDiary() {
         val title = titleInput.text.toString().trim()
