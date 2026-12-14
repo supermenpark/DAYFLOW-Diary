@@ -1,8 +1,8 @@
-
 package com.supermenpark.dayflowdiary
 
 import android.Manifest
 import android.app.AlertDialog
+import android.app.DatePickerDialog
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -31,6 +31,7 @@ import android.text.TextWatcher
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.widget.*
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
@@ -1297,8 +1298,7 @@ class MainActivity : FragmentActivity() {
                 )
             }
 
-        launch(intent, REINSTALL_RECOVER_REQUEST)
-    }
+        launch(intent, REINSTALL_RECOVER_REQUEST)    }
 
     // ───────── 1부 종료 ─────────
     // 2부는 화면 구성 및 일기 작성 기능부터 이어집니다.
@@ -1319,11 +1319,11 @@ class MainActivity : FragmentActivity() {
         }
 
         val scroll = ScrollView(this).apply {
-            fillViewport = true
+            isFillViewport = true
             isVerticalScrollBarEnabled = false
             addView(
                 content,
-                ScrollView.LayoutParams(-1, -2)
+                ViewGroup.LayoutParams(-1, -2)
             )
         }
 
@@ -1903,7 +1903,7 @@ class MainActivity : FragmentActivity() {
                 Color.rgb(173, 163, 145)
             )
             background = ColorDrawable(Color.TRANSPARENT)
-            singleLine = true
+            setSingleLine(true)
             setPadding(
                 dp(14),
                 dp(12),
@@ -2652,9 +2652,7 @@ class MainActivity : FragmentActivity() {
             .setView(scroll)
             .setPositiveButton("닫기", null)
             .show()
-    }
-
-    // ───────── 2부 종료 ─────────
+    }    // ───────── 2부 종료 ─────────
     // 3부는 사진·메모·백업·복원·날씨·공통 함수로 이어집니다.
 
     // ───────── 사진 선택 및 보관 ─────────
