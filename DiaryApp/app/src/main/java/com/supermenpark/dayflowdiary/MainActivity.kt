@@ -2,7 +2,6 @@ package com.supermenpark.dayflowdiary
 
 import android.Manifest
 import android.app.AlertDialog
-import android.app.DatePickerDialog
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -63,6 +62,12 @@ class MainActivity : FragmentActivity() {
     private val photoUris = mutableListOf<String>()
     private val selectedPhotoUris = mutableSetOf<String>()
 
+    // 현재 선택한 일기에 연결된 사진
+    private val entryPhotoUris = mutableListOf<String>()
+
+    // 일기 ID별 사진 목록
+    private val entryPhotoMap = LinkedHashMap<Long, MutableList<String>>()
+
     private val PHOTO_PICK_REQUEST = 410
     private val BACKUP_CREATE_REQUEST = 610
     private val BACKUP_RESTORE_REQUEST = 611
@@ -104,7 +109,6 @@ class MainActivity : FragmentActivity() {
 
     private var moodYear = Calendar.getInstance().get(Calendar.YEAR)
 
-    // 배너 이미지 캐시
     private var bannerBitmap: Bitmap? = null
     private var bannerLoading = false
 
@@ -307,6 +311,7 @@ class MainActivity : FragmentActivity() {
         try {
             loadEntries()
             loadPhotos()
+            loadEntryPhotoMap()
         } catch (_: Throwable) {
         }
 
@@ -935,6 +940,7 @@ class MainActivity : FragmentActivity() {
         val before = photoUris.size
         try {
             loadPhotos()
+            loadEntryPhotoMap()
         } catch (_: Exception) {
         }
 
@@ -1432,7 +1438,6 @@ class MainActivity : FragmentActivity() {
         return frame
     }
 
-    // 배너 이미지는 비동기로 가져오며 실패하면 기본 올리브 배경 유지
     private fun loadBannerImage(target: ImageView) {
         bannerBitmap?.let {
             target.setImageBitmap(it)
@@ -1480,7 +1485,6 @@ class MainActivity : FragmentActivity() {
                     }
                 }
             } catch (_: Exception) {
-                // 기본 올리브 배경을 그대로 유지
             } finally {
                 connection?.disconnect()
                 bannerLoading = false
@@ -1573,35 +1577,135 @@ class MainActivity : FragmentActivity() {
         return box
     }
 
+    // 연·월·일을 각각 스크롤해서 선택
     private fun showDatePicker() {
-        val cal = Calendar.getInstance()
         val current = dateText.text.toString()
+        val parts = current.split("-")
 
-        try {
-            val parsed = SimpleDateFormat(
-                "yyyy-MM-dd", Locale.KOREA
-            ).parse(current)
+        val cal = Calendar.getInstance()
 
-            if (parsed != null) cal.time = parsed
-        } catch (_: Exception) {
+        val initialYear = parts.getOrNull(0)
+            ?.toIntOrNull() ?: cal.get(Calendar.YEAR)
+        val initialMonth = parts.getOrNull(1)
+            ?.toIntOrNull() ?: (cal.get(Calendar.MONTH) + 1)
+        val initialDay = parts.getOrNull(2)
+            ?.toIntOrNull() ?: cal.get(Calendar.DAY_OF_MONTH)
+
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = rounded(paper, 14)
         }
 
-        DatePickerDialog(
-            this,
-            { _, year, month, day ->
+        panel.addView(
+            TextView(this).apply {
+                text = "기록할 날짜를 선택하세요"
+                textSize = 13f
+                gravity = Gravity.CENTER
+                setTextColor(ink)
+                setPadding(0, dp(4), 0, dp(10))
+            }
+        )
+
+        val wheelRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+
+        fun makeWheel(
+            min: Int,
+            max: Int,
+            value: Int,
+            suffix: String
+        ): NumberPicker {
+            return NumberPicker(this).apply {
+                minValue = min
+                maxValue = max
+                this.value = value.coerceIn(min, max)
+                wrapSelectorWheel = true
+                descendantFocusability =
+                    NumberPicker.FOCUS_BLOCK_DESCENDANTS
+                setFormatter { number ->
+                    String.format(
+                        Locale.KOREA,
+                        "%02d$suffix",
+                        number
+                    )
+                }
+            }
+        }
+
+        val yearPicker = makeWheel(
+            1900, 2100, initialYear, "년"
+        )
+
+        val monthPicker = makeWheel(
+            1, 12, initialMonth, "월"
+        )
+
+        val dayPicker = makeWheel(
+            1, 31, initialDay, "일"
+        )
+
+        fun updateDayRange() {
+            val selectedCalendar = Calendar.getInstance().apply {
+                set(Calendar.YEAR, yearPicker.value)
+                set(Calendar.MONTH, monthPicker.value - 1)
+                set(Calendar.DAY_OF_MONTH, 1)
+            }
+
+            val maxDay =
+                selectedCalendar.getActualMaximum(
+                    Calendar.DAY_OF_MONTH
+                )
+
+            val oldDay = dayPicker.value
+            dayPicker.maxValue = maxDay
+            dayPicker.value = oldDay.coerceAtMost(maxDay)
+        }
+
+        yearPicker.setOnValueChangedListener { _, _, _ ->
+            updateDayRange()
+        }
+
+        monthPicker.setOnValueChangedListener { _, _, _ ->
+            updateDayRange()
+        }
+
+        wheelRow.addView(
+            yearPicker,
+            LinearLayout.LayoutParams(0, dp(145), 1.35f)
+        )
+
+        wheelRow.addView(
+            monthPicker,
+            LinearLayout.LayoutParams(0, dp(145), 1f)
+        )
+
+        wheelRow.addView(
+            dayPicker,
+            LinearLayout.LayoutParams(0, dp(145), 1f)
+        )
+
+        panel.addView(wheelRow)
+
+        AlertDialog.Builder(this)
+            .setTitle("날짜 선택")
+            .setView(panel)
+            .setPositiveButton("선택 완료") { _, _ ->
                 val selected = String.format(
                     Locale.KOREA,
                     "%04d-%02d-%02d",
-                    year, month + 1, day
+                    yearPicker.value,
+                    monthPicker.value,
+                    dayPicker.value
                 )
 
                 dateText.text = selected
                 loadEntryForDate(selected)
-            },
-            cal.get(Calendar.YEAR),
-            cal.get(Calendar.MONTH),
-            cal.get(Calendar.DAY_OF_MONTH)
-        ).show()
+            }
+            .setNegativeButton("취소", null)
+            .show()
     }
 
     // ───────── 일기 작성 영역 ─────────
@@ -1755,13 +1859,18 @@ class MainActivity : FragmentActivity() {
         return row
     }
 
+    // 현재 일기에 연결된 사진 미리보기
     private fun buildPhotoAttachRow(): View {
-        val row = LinearLayout(this).apply {
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+
+        val actionRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
 
-        row.addView(
+        actionRow.addView(
             TextView(this).apply {
                 text = "＋ 사진 선택"
                 textSize = 12f
@@ -1773,16 +1882,56 @@ class MainActivity : FragmentActivity() {
             }
         )
 
-        row.addView(
+        actionRow.addView(
             TextView(this).apply {
-                text = "  사진 ${photoUris.size}장 보관 중"
+                text = "  ${entryPhotoUris.size}장 첨부됨"
                 textSize = 11f
                 setTextColor(Color.GRAY)
                 gravity = Gravity.CENTER_VERTICAL
             }
         )
 
-        return row
+        column.addView(actionRow)
+
+        if (entryPhotoUris.isNotEmpty()) {
+            val horizontal = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+
+            entryPhotoUris.forEach { value ->
+                val image = ImageView(this).apply {
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    background = rounded(Color.WHITE, 8)
+                    try {
+                        setImageURI(Uri.parse(value))
+                    } catch (_: Exception) {
+                    }
+                    setOnClickListener {
+                        showPhotoDetail(Uri.parse(value))
+                    }
+                }
+
+                horizontal.addView(
+                    image,
+                    LinearLayout.LayoutParams(dp(78), dp(78)).apply {
+                        setMargins(0, dp(10), dp(9), 0)
+                    }
+                )
+            }
+
+            val photoScroll = HorizontalScrollView(this).apply {
+                isHorizontalScrollBarEnabled = false
+                addView(horizontal)
+            }
+
+            column.addView(
+                photoScroll,
+                LinearLayout.LayoutParams(-1, dp(94))
+            )
+        }
+
+        return column
     }
 
     private fun loadEntryForDate(date: String) {
@@ -1794,6 +1943,14 @@ class MainActivity : FragmentActivity() {
         titleInput.setText(entry?.title ?: "")
         bodyInput.setText(entry?.body ?: "")
 
+        entryPhotoUris.clear()
+
+        if (entry != null) {
+            entryPhotoUris.addAll(
+                entryPhotoMap[entry.id] ?: emptyList()
+            )
+        }
+
         buildDiary()
     }
 
@@ -1804,8 +1961,10 @@ class MainActivity : FragmentActivity() {
         val title = titleInput.text.toString().trim()
         val body = bodyInput.text.toString().trim()
 
-        if (title.isBlank() && body.isBlank()) {
-            toast("제목이나 내용을 입력해 주세요.")
+        if (title.isBlank() && body.isBlank() &&
+            entryPhotoUris.isEmpty()
+        ) {
+            toast("제목이나 내용 또는 사진을 첨부해 주세요.")
             return
         }
 
@@ -1815,8 +1974,11 @@ class MainActivity : FragmentActivity() {
             it.id == id || it.date == date
         }
 
+        val finalId =
+            if (existingIndex >= 0) entries[existingIndex].id else id
+
         val entry = DiaryEntry(
-            id = id,
+            id = finalId,
             date = date,
             title = title,
             body = body,
@@ -1829,7 +1991,11 @@ class MainActivity : FragmentActivity() {
             entries.add(entry)
         }
 
-        selectedId = id
+        selectedId = finalId
+
+        entryPhotoMap[finalId] = entryPhotoUris.distinct().toMutableList()
+        saveEntryPhotoMap()
+
         persistEntries()
 
         toast("오늘의 일기를 저장했습니다.")
@@ -1927,6 +2093,12 @@ class MainActivity : FragmentActivity() {
             selectedMood = memory.mood
             titleInput.setText(memory.title)
             bodyInput.setText(memory.body)
+
+            entryPhotoUris.clear()
+            entryPhotoUris.addAll(
+                entryPhotoMap[memory.id] ?: emptyList()
+            )
+
             buildDiary()
         }
 
@@ -2008,7 +2180,6 @@ class MainActivity : FragmentActivity() {
 
         box.addView(header)
 
-        // 12개월을 하나의 세로 스크롤 영역에 배치
         val monthScroll = ScrollView(this).apply {
             isFillViewport = false
             isVerticalScrollBarEnabled = true
@@ -2042,7 +2213,6 @@ class MainActivity : FragmentActivity() {
         return box
     }
 
-    // 각 월의 제목, 요일, 날짜를 별도 달력으로 생성
     private fun buildMonthCalendar(month: Int): View {
         val monthBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -2160,6 +2330,14 @@ class MainActivity : FragmentActivity() {
                     selectedMood = entry?.mood ?: "차분함"
                     titleInput.setText(entry?.title ?: "")
                     bodyInput.setText(entry?.body ?: "")
+
+                    entryPhotoUris.clear()
+                    if (entry != null) {
+                        entryPhotoUris.addAll(
+                            entryPhotoMap[entry.id] ?: emptyList()
+                        )
+                    }
+
                     buildDiary()
                 }
             }
@@ -2249,6 +2427,12 @@ class MainActivity : FragmentActivity() {
                         selectedMood = entry.mood
                         titleInput.setText(entry.title)
                         bodyInput.setText(entry.body)
+
+                        entryPhotoUris.clear()
+                        entryPhotoUris.addAll(
+                            entryPhotoMap[entry.id] ?: emptyList()
+                        )
+
                         showDiaryHome()
                     }
                 }
@@ -2279,6 +2463,44 @@ class MainActivity : FragmentActivity() {
                     }
                 )
 
+                // 목록에서도 이 일기의 사진을 바로 확인
+                val linkedPhotos =
+                    entryPhotoMap[entry.id] ?: emptyList()
+
+                if (linkedPhotos.isNotEmpty()) {
+                    val photoRow = LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                    }
+
+                    linkedPhotos.take(5).forEach { value ->
+                        val thumbnail = ImageView(this).apply {
+                            scaleType = ImageView.ScaleType.CENTER_CROP
+                            background = rounded(Color.WHITE, 7)
+
+                            try {
+                                setImageURI(Uri.parse(value))
+                            } catch (_: Exception) {
+                            }
+
+                            setOnClickListener {
+                                showPhotoDetail(Uri.parse(value))
+                            }
+                        }
+
+                        photoRow.addView(
+                            thumbnail,
+                            LinearLayout.LayoutParams(
+                                dp(62), dp(62)
+                            ).apply {
+                                setMargins(0, dp(10), dp(8), 0)
+                            }
+                        )
+                    }
+
+                    card.addView(photoRow)
+                }
+
                 layout.addView(card, marginParams(0, 0, 0, 10))
             }
         }
@@ -2293,7 +2515,7 @@ class MainActivity : FragmentActivity() {
             .show()
     }
 
-    // ───────── 2부 끝 ─────────    // ───────── 사진 선택 및 보관 ─────────
+    // ───────── 2부 끝 ─────────    // ───────── 사진 선택 및 앱 내부 보관 ─────────
 
     private fun openPhotoPicker() {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
@@ -2308,10 +2530,39 @@ class MainActivity : FragmentActivity() {
         launch(intent, PHOTO_PICK_REQUEST)
     }
 
+    // 사진을 앱 내부 저장소에 복사
+    private fun copyPhotoToInternal(uri: Uri): String? {
+        return try {
+            val folder = File(filesDir, "diary_photos")
+
+            if (!folder.exists()) {
+                folder.mkdirs()
+            }
+
+            val fileName =
+                "photo_${System.currentTimeMillis()}_" +
+                    "${Random.nextInt(100000, 999999)}.jpg"
+
+            val destination = File(folder, fileName)
+
+            contentResolver.openInputStream(uri)?.use { input ->
+                destination.outputStream().use { output ->
+                    input.copyTo(output)
+                }
+            } ?: return null
+
+            Uri.fromFile(destination).toString()
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     private fun loadPhotos() {
         photoUris.clear()
+
         val saved = prefs.getStringSet("photo_uris", emptySet())
             ?: emptySet()
+
         photoUris.addAll(saved)
     }
 
@@ -2319,6 +2570,53 @@ class MainActivity : FragmentActivity() {
         prefs.edit()
             .putStringSet("photo_uris", photoUris.toSet())
             .apply()
+    }
+
+    // 일기 ID별 사진 연결 정보 불러오기
+    private fun loadEntryPhotoMap() {
+        entryPhotoMap.clear()
+
+        val raw = prefs.getString("entry_photo_map", "{}") ?: "{}"
+
+        try {
+            val json = JSONObject(raw)
+            val keys = json.keys()
+
+            while (keys.hasNext()) {
+                val key = keys.next()
+                val id = key.toLongOrNull() ?: continue
+                val array = json.optJSONArray(key) ?: continue
+
+                val values = mutableListOf<String>()
+
+                for (i in 0 until array.length()) {
+                    val value = array.optString(i)
+                    if (value.isNotBlank()) {
+                        values.add(value)
+                    }
+                }
+
+                entryPhotoMap[id] = values
+            }
+        } catch (_: Exception) {
+            entryPhotoMap.clear()
+        }
+    }
+
+    private fun saveEntryPhotoMap() {
+        try {
+            val json = JSONObject()
+
+            entryPhotoMap.forEach { (id, values) ->
+                json.put(id.toString(), JSONArray(values))
+            }
+
+            prefs.edit()
+                .putString("entry_photo_map", json.toString())
+                .apply()
+        } catch (_: Exception) {
+            toast("사진 연결 정보를 저장하지 못했습니다.")
+        }
     }
 
     private fun addPhoto(uri: Uri) {
@@ -2330,10 +2628,30 @@ class MainActivity : FragmentActivity() {
         } catch (_: Exception) {
         }
 
-        val value = uri.toString()
-        if (!photoUris.contains(value)) {
-            photoUris.add(value)
-            savePhotos()
+        // 기존 URI를 그대로 보관하지 않고 내부 저장소로 복사
+        val internalUri = copyPhotoToInternal(uri)
+
+        if (internalUri == null) {
+            toast("사진을 앱 내부에 복사하지 못했습니다.")
+            return
+        }
+
+        if (!photoUris.contains(internalUri)) {
+            photoUris.add(internalUri)
+        }
+
+        if (!entryPhotoUris.contains(internalUri)) {
+            entryPhotoUris.add(internalUri)
+        }
+
+        savePhotos()
+
+        // 아직 저장되지 않은 새 일기라면 임시 연결
+        val currentId = selectedId
+        if (currentId != null) {
+            entryPhotoMap[currentId] =
+                entryPhotoUris.distinct().toMutableList()
+            saveEntryPhotoMap()
         }
     }
 
@@ -2473,6 +2791,12 @@ class MainActivity : FragmentActivity() {
                         selectedMood = entry.mood
                         titleInput.setText(entry.title)
                         bodyInput.setText(entry.body)
+
+                        entryPhotoUris.clear()
+                        entryPhotoUris.addAll(
+                            entryPhotoMap[entry.id] ?: emptyList()
+                        )
+
                         showDiaryHome()
                     }
                 }
@@ -2545,10 +2869,11 @@ class MainActivity : FragmentActivity() {
         AlertDialog.Builder(this)
             .setTitle("사진 보관 안내")
             .setMessage(
-                "사진은 휴대전화의 원본 위치를 참조합니다.\n\n" +
-                    "앱을 다시 설치하거나 사진 원본을 삭제하면 " +
-                    "사진을 열지 못할 수 있습니다.\n\n" +
-                    "중요한 사진은 별도로 백업해 주세요."
+                "선택한 사진은 앱 내부 저장소에 복사해 보관합니다.\n\n" +
+                    "앱 업데이트 시에는 일반적으로 유지되지만, " +
+                    "앱을 삭제하면 내부 사진도 삭제될 수 있습니다.\n\n" +
+                    "앱 삭제나 휴대전화 변경에 대비해 " +
+                    "정기적으로 백업 파일을 만들어 주세요."
             )
             .setPositiveButton("확인", null)
             .show()
@@ -2582,10 +2907,25 @@ class MainActivity : FragmentActivity() {
                             .toByteArray(Charsets.UTF_8)
                     )
                     zip.closeEntry()
+
+                    // 사진 파일도 ZIP에 실제로 포함
+                    val photoFolder = File(filesDir, "diary_photos")
+
+                    photoFolder.listFiles()?.forEach { file ->
+                        if (file.isFile && file.length() > 0L) {
+                            zip.putNextEntry(
+                                ZipEntry("photos/${file.name}")
+                            )
+                            file.inputStream().use { input ->
+                                input.copyTo(zip)
+                            }
+                            zip.closeEntry()
+                        }
+                    }
                 }
             }
 
-            toast("백업 파일을 만들었습니다.")
+            toast("일기와 사진 백업 파일을 만들었습니다.")
         } catch (e: Exception) {
             toast(
                 "백업 실패: ${e.message ?: "파일을 저장할 수 없습니다."}"
@@ -2604,14 +2944,27 @@ class MainActivity : FragmentActivity() {
                     put("title", entry.title)
                     put("body", entry.body)
                     put("mood", entry.mood)
+                    put(
+                        "photos",
+                        JSONArray(
+                            entryPhotoMap[entry.id] ?: emptyList<String>()
+                        )
+                    )
                 }
             )
         }
 
+        val photoMapJson = JSONObject()
+
+        entryPhotoMap.forEach { (id, values) ->
+            photoMapJson.put(id.toString(), JSONArray(values))
+        }
+
         return JSONObject().apply {
-            put("version", 1)
+            put("version", 2)
             put("entries", array)
             put("photos", JSONArray(photoUris))
+            put("entryPhotoMap", photoMapJson)
         }.toString()
     }
 
@@ -2625,19 +2978,36 @@ class MainActivity : FragmentActivity() {
 
             var diaryJson: String? = null
             var photosJson: String? = null
+            val restoredPhotoFiles = mutableListOf<File>()
 
             ZipInputStream(input).use { zip ->
                 var entry = zip.nextEntry
 
                 while (entry != null) {
                     val bytes = zip.readBytes()
+                    val entryName = entry.name
 
-                    when (entry.name.substringAfterLast("/")) {
+                    when (entryName.substringAfterLast("/")) {
                         "diary.json" ->
                             diaryJson = String(bytes, Charsets.UTF_8)
 
                         "photos.json" ->
                             photosJson = String(bytes, Charsets.UTF_8)
+                    }
+
+                    if (entryName.startsWith("photos/")) {
+                        val safeName =
+                            entryName.substringAfterLast("/")
+                                .replace(Regex("[^A-Za-z0-9._-]"), "_")
+
+                        if (safeName.isNotBlank()) {
+                            val folder = File(filesDir, "diary_photos")
+                            if (!folder.exists()) folder.mkdirs()
+
+                            val destination = File(folder, safeName)
+                            destination.writeBytes(bytes)
+                            restoredPhotoFiles.add(destination)
+                        }
                     }
 
                     zip.closeEntry()
@@ -2651,21 +3021,52 @@ class MainActivity : FragmentActivity() {
             val array = parsed.optJSONArray("entries") ?: JSONArray()
             val restored = mutableListOf<DiaryEntry>()
 
+            val restoredMap = LinkedHashMap<Long, MutableList<String>>()
+
             for (i in 0 until array.length()) {
                 val item = array.optJSONObject(i) ?: continue
 
+                val restoredId = item.optLong(
+                    "id",
+                    System.currentTimeMillis() + i
+                )
+
                 restored.add(
                     DiaryEntry(
-                        id = item.optLong(
-                            "id",
-                            System.currentTimeMillis() + i
-                        ),
+                        id = restoredId,
                         date = item.optString("date"),
                         title = item.optString("title"),
                         body = item.optString("body"),
                         mood = item.optString("mood", "차분함")
                     )
                 )
+
+                val itemPhotos =
+                    item.optJSONArray("photos") ?: JSONArray()
+
+                val values = mutableListOf<String>()
+
+                for (p in 0 until itemPhotos.length()) {
+                    val oldValue = itemPhotos.optString(p)
+                    if (oldValue.isNotBlank()) {
+                        val oldName =
+                            Uri.parse(oldValue).lastPathSegment
+
+                        val matchingFile = restoredPhotoFiles.firstOrNull {
+                            it.name == oldName
+                        }
+
+                        values.add(
+                            matchingFile?.let {
+                                Uri.fromFile(it).toString()
+                            } ?: oldValue
+                        )
+                    }
+                }
+
+                if (values.isNotEmpty()) {
+                    restoredMap[restoredId] = values
+                }
             }
 
             mergeEntries(restored)
@@ -2680,14 +3081,35 @@ class MainActivity : FragmentActivity() {
                 JSONArray()
             }
 
-            for (i in 0 until photoArray.length()) {
-                val value = photoArray.optString(i)
-                if (value.isNotBlank() && !photoUris.contains(value)) {
+            // 백업에 들어 있던 사진 파일을 내부 URI로 등록
+            restoredPhotoFiles.forEach { file ->
+                val value = Uri.fromFile(file).toString()
+                if (!photoUris.contains(value)) {
                     photoUris.add(value)
                 }
             }
 
+            // 이전 백업 형식의 사진 URI도 유지
+            for (i in 0 until photoArray.length()) {
+                val value = photoArray.optString(i)
+                if (
+                    value.isNotBlank() &&
+                    !photoUris.contains(value)
+                ) {
+                    photoUris.add(value)
+                }
+            }
+
+            restoredMap.forEach { (id, values) ->
+                val current = entryPhotoMap[id] ?: mutableListOf()
+                values.forEach {
+                    if (!current.contains(it)) current.add(it)
+                }
+                entryPhotoMap[id] = current
+            }
+
             savePhotos()
+            saveEntryPhotoMap()
             persistEntries()
 
             if (!silent) {
@@ -2764,8 +3186,15 @@ class MainActivity : FragmentActivity() {
                 }
 
                 savePhotos()
+
+                if (selectedId != null) {
+                    entryPhotoMap[selectedId!!] =
+                        entryPhotoUris.distinct().toMutableList()
+                    saveEntryPhotoMap()
+                }
+
                 buildDiary()
-                toast("사진을 보관했습니다.")
+                toast("사진을 앱 내부에 보관했습니다.")
             }
 
             BACKUP_CREATE_REQUEST -> {
@@ -3172,5 +3601,4 @@ class MainActivity : FragmentActivity() {
             setTextColor(color)
         }
     }
-
 }
