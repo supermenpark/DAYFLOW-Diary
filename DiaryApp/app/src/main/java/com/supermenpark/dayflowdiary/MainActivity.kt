@@ -1657,9 +1657,7 @@ class MainActivity : FragmentActivity() {
         )
 
         return heading
-    }
-
-    // ───────── 날짜 선택 ─────────
+    }    // ───────── 날짜 선택 ─────────
 
     private fun dateSelector(): View {
         val box = GoldBorderBox(
@@ -2241,7 +2239,9 @@ class MainActivity : FragmentActivity() {
         }
 
         return box
-    }    // ───────── 기분 달력 색상 ─────────
+    }
+
+    // ───────── 기분 달력 색상 ─────────
 
     private fun moodColor(mood: String): Int {
         return when (mood) {
@@ -2335,8 +2335,30 @@ class MainActivity : FragmentActivity() {
             isVerticalScrollBarEnabled = true
             isFillViewport = false
             overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
-            isNestedScrollingEnabled = true
+
+            // 부모 화면과 중첩 스크롤되지 않도록 설정
+            isNestedScrollingEnabled = false
+
             setBackgroundColor(Color.TRANSPARENT)
+
+            // 달력 안에서 손가락을 움직이는 동안
+            // 바깥 메인 화면이 스크롤을 가로채지 못하게 함
+            setOnTouchListener { view, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN,
+                    MotionEvent.ACTION_MOVE -> {
+                        view.parent?.requestDisallowInterceptTouchEvent(true)
+                        mainScrollView?.requestDisallowInterceptTouchEvent(true)
+                    }
+
+                    MotionEvent.ACTION_UP,
+                    MotionEvent.ACTION_CANCEL -> {
+                        view.parent?.requestDisallowInterceptTouchEvent(false)
+                        mainScrollView?.requestDisallowInterceptTouchEvent(false)
+                    }
+                }
+                false
+            }
         }
 
         calendarScroll.addView(
@@ -2344,7 +2366,7 @@ class MainActivity : FragmentActivity() {
             ScrollView.LayoutParams(-1, -2)
         )
 
-        // 달력 영역의 높이를 고정해 메인 화면이 길어지지 않게 함
+        // 달력 영역 높이는 고정
         box.addView(
             calendarScroll,
             LinearLayout.LayoutParams(-1, dp(540))
@@ -2378,7 +2400,8 @@ class MainActivity : FragmentActivity() {
         // 처음에는 1월부터 3월까지만 생성
         addNextMonths()
 
-        // 달력 내부를 아래로 스크롤하면 다음 3개월 추가
+        // 달력 내부 스크롤 끝부분에 도달하면
+        // 다음 3개월을 달력 내부에 추가
         calendarScroll.setOnScrollChangeListener {
                 _: View,
                 _: Int,
@@ -2699,9 +2722,7 @@ class MainActivity : FragmentActivity() {
             .setView(scroll)
             .setPositiveButton("닫기", null)
             .show()
-    }
-
-    // ───────── 사진 선택 및 앱 내부 보관 ─────────
+    }    // ───────── 사진 선택 및 앱 내부 보관 ─────────
 
     private fun openPhotoPicker() {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
@@ -3158,7 +3179,9 @@ class MainActivity : FragmentActivity() {
             put("photos", JSONArray(photoUris))
             put("entryPhotoMap", photoMapJson)
         }.toString()
-    }    // ───────── 백업 파일 복원 ─────────
+    }
+
+    // ───────── 백업 파일 복원 ─────────
 
     private fun restoreDiaryBackup(
         uri: Uri,
