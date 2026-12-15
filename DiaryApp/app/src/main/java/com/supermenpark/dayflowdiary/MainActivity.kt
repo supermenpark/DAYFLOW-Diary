@@ -30,6 +30,7 @@ import android.text.Editable
 import android.text.TextWatcher
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.ScaleGestureDetector
 import android.view.View
 import android.view.ViewGroup
 import android.widget.*
@@ -265,6 +266,136 @@ class MainActivity : FragmentActivity() {
             if (isAttachedToWindow) {
                 postInvalidateOnAnimation()
             }
+        }
+    }
+
+    // ───────── 사진 확대 보기 ─────────
+
+    private class ZoomableImageView(
+        context: Context
+    ) : ImageView(context) {
+
+        private val imageMatrixValue = Matrix()
+        private val values = FloatArray(9)
+        private var fitScale = 1f
+        private var currentScale = 1f
+        private var lastX = 0f
+        private var lastY = 0f
+        private var dragging = false
+
+        private val scaleDetector =
+            ScaleGestureDetector(
+                context,
+                object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                    override fun onScale(
+                        detector: ScaleGestureDetector
+                    ): Boolean {
+                        val next =
+                            (currentScale * detector.scaleFactor)
+                                .coerceIn(fitScale, fitScale * 5f)
+
+                        val factor = next / currentScale
+                        imageMatrixValue.postScale(
+                            factor,
+                            factor,
+                            detector.focusX,
+                            detector.focusY
+                        )
+                        currentScale = next
+                        imageMatrix = imageMatrixValue
+                        return true
+                    }
+                }
+            )
+
+        init {
+            scaleType = ScaleType.MATRIX
+            setBackgroundColor(Color.rgb(35, 33, 29))
+        }
+
+        override fun onSizeChanged(
+            w: Int,
+            h: Int,
+            oldw: Int,
+            oldh: Int
+        ) {
+            super.onSizeChanged(w, h, oldw, oldh)
+            fitImage()
+        }
+
+        override fun setImageBitmap(bitmap: Bitmap?) {
+            super.setImageBitmap(bitmap)
+            post { fitImage() }
+        }
+
+        private fun fitImage() {
+            val drawableValue = drawable ?: return
+            if (width <= 0 || height <= 0) return
+
+            val imageWidth = drawableValue.intrinsicWidth.toFloat()
+            val imageHeight = drawableValue.intrinsicHeight.toFloat()
+
+            if (imageWidth <= 0f || imageHeight <= 0f) return
+
+            fitScale = minOf(
+                width.toFloat() / imageWidth,
+                height.toFloat() / imageHeight
+            )
+
+            currentScale = fitScale
+            imageMatrixValue.reset()
+            imageMatrixValue.setScale(fitScale, fitScale)
+
+            val dx = (width - imageWidth * fitScale) / 2f
+            val dy = (height - imageHeight * fitScale) / 2f
+
+            imageMatrixValue.postTranslate(dx, dy)
+            imageMatrix = imageMatrixValue
+        }
+
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            scaleDetector.onTouchEvent(event)
+
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    lastX = event.x
+                    lastY = event.y
+                    dragging = true
+                    return true
+                }
+
+                MotionEvent.ACTION_MOVE -> {
+                    if (
+                        dragging &&
+                        !scaleDetector.isInProgress &&
+                        currentScale > fitScale
+                    ) {
+                        val dx = event.x - lastX
+                        val dy = event.y - lastY
+
+                        imageMatrixValue.postTranslate(dx, dy)
+                        imageMatrix = imageMatrixValue
+                    }
+
+                    lastX = event.x
+                    lastY = event.y
+                    return true
+                }
+
+                MotionEvent.ACTION_UP,
+                MotionEvent.ACTION_CANCEL -> {
+                    dragging = false
+                    performClick()
+                    return true
+                }
+            }
+
+            return true
+        }
+
+        override fun performClick(): Boolean {
+            super.performClick()
+            return true
         }
     }
 
@@ -1577,7 +1708,7 @@ class MainActivity : FragmentActivity() {
         return box
     }
 
-    // 연·월·일을 각각 스크롤해서 선택
+    // 연·월·일을 각각 위아래로 굴리는 휠 선택기
     private fun showDatePicker() {
         val current = dateText.text.toString()
         val parts = current.split("-")
@@ -1599,7 +1730,7 @@ class MainActivity : FragmentActivity() {
 
         panel.addView(
             TextView(this).apply {
-                text = "기록할 날짜를 선택하세요"
+                text = "연도 · 월 · 일을 위아래로 움직여 선택하세요"
                 textSize = 13f
                 gravity = Gravity.CENTER
                 setTextColor(ink)
@@ -1632,6 +1763,7 @@ class MainActivity : FragmentActivity() {
                         number
                     )
                 }
+                contentDescription = suffix
             }
         }
 
@@ -1674,17 +1806,17 @@ class MainActivity : FragmentActivity() {
 
         wheelRow.addView(
             yearPicker,
-            LinearLayout.LayoutParams(0, dp(145), 1.35f)
+            LinearLayout.LayoutParams(0, dp(175), 1.35f)
         )
 
         wheelRow.addView(
             monthPicker,
-            LinearLayout.LayoutParams(0, dp(145), 1f)
+            LinearLayout.LayoutParams(0, dp(175), 1f)
         )
 
         wheelRow.addView(
             dayPicker,
-            LinearLayout.LayoutParams(0, dp(145), 1f)
+            LinearLayout.LayoutParams(0, dp(175), 1f)
         )
 
         panel.addView(wheelRow)
@@ -1961,7 +2093,9 @@ class MainActivity : FragmentActivity() {
         val title = titleInput.text.toString().trim()
         val body = bodyInput.text.toString().trim()
 
-        if (title.isBlank() && body.isBlank() &&
+        if (
+            title.isBlank() &&
+            body.isBlank() &&
             entryPhotoUris.isEmpty()
         ) {
             toast("제목이나 내용 또는 사진을 첨부해 주세요.")
@@ -1993,9 +2127,11 @@ class MainActivity : FragmentActivity() {
 
         selectedId = finalId
 
-        entryPhotoMap[finalId] = entryPhotoUris.distinct().toMutableList()
-        saveEntryPhotoMap()
+        // 저장 시 사진 연결을 일기 ID에 확정 저장
+        entryPhotoMap[finalId] =
+            entryPhotoUris.distinct().toMutableList()
 
+        saveEntryPhotoMap()
         persistEntries()
 
         toast("오늘의 일기를 저장했습니다.")
@@ -2180,15 +2316,14 @@ class MainActivity : FragmentActivity() {
 
         box.addView(header)
 
-        val monthScroll = ScrollView(this).apply {
-            isFillViewport = false
-            isVerticalScrollBarEnabled = true
-            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
-        }
-
+        // 중요 수정:
+        // 달력 안에 별도의 고정 높이 ScrollView를 두지 않습니다.
+        // 12개월 전체를 메인 화면의 세로 ScrollView에 직접 넣습니다.
+        // 따라서 3월 이후에도 메인 화면을 계속 위아래로 스크롤할 수 있습니다.
         val monthsContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, dp(8), 0, 0)
+            isNestedScrollingEnabled = false
         }
 
         for (month in 0..11) {
@@ -2200,14 +2335,9 @@ class MainActivity : FragmentActivity() {
             )
         }
 
-        monthScroll.addView(
-            monthsContainer,
-            ViewGroup.LayoutParams(-1, -2)
-        )
-
         box.addView(
-            monthScroll,
-            LinearLayout.LayoutParams(-1, dp(620))
+            monthsContainer,
+            LinearLayout.LayoutParams(-1, -2)
         )
 
         return box
@@ -2463,7 +2593,7 @@ class MainActivity : FragmentActivity() {
                     }
                 )
 
-                // 목록에서도 이 일기의 사진을 바로 확인
+                // 이 일기 ID에 연결된 사진만 표시
                 val linkedPhotos =
                     entryPhotoMap[entry.id] ?: emptyList()
 
@@ -2473,7 +2603,7 @@ class MainActivity : FragmentActivity() {
                         gravity = Gravity.CENTER_VERTICAL
                     }
 
-                    linkedPhotos.take(5).forEach { value ->
+                    linkedPhotos.take(8).forEach { value ->
                         val thumbnail = ImageView(this).apply {
                             scaleType = ImageView.ScaleType.CENTER_CROP
                             background = rounded(Color.WHITE, 7)
@@ -2620,15 +2750,7 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun addPhoto(uri: Uri) {
-        try {
-            contentResolver.takePersistableUriPermission(
-                uri,
-                Intent.FLAG_GRANT_READ_URI_PERMISSION
-            )
-        } catch (_: Exception) {
-        }
-
-        // 기존 URI를 그대로 보관하지 않고 내부 저장소로 복사
+        // 선택한 사진을 앱 내부 저장소에 복사
         val internalUri = copyPhotoToInternal(uri)
 
         if (internalUri == null) {
@@ -2644,9 +2766,10 @@ class MainActivity : FragmentActivity() {
             entryPhotoUris.add(internalUri)
         }
 
+        // 전체 사진첩 목록 저장
         savePhotos()
 
-        // 아직 저장되지 않은 새 일기라면 임시 연결
+        // 기존 일기를 편집 중이면 해당 ID에 즉시 연결 저장
         val currentId = selectedId
         if (currentId != null) {
             entryPhotoMap[currentId] =
@@ -2723,20 +2846,40 @@ class MainActivity : FragmentActivity() {
             .show()
     }
 
+    // 사진을 두 손가락으로 확대·축소하고 한 손가락으로 이동
     private fun showPhotoDetail(uri: Uri) {
-        val image = ImageView(this).apply {
-            adjustViewBounds = true
-            scaleType = ImageView.ScaleType.FIT_CENTER
+        val image = ZoomableImageView(this).apply {
             try {
                 setImageURI(uri)
             } catch (_: Exception) {
             }
         }
 
-        AlertDialog.Builder(this)
-            .setView(image)
+        val container = FrameLayout(this).apply {
+            setBackgroundColor(Color.rgb(35, 33, 29))
+            addView(
+                image,
+                FrameLayout.LayoutParams(-1, -1)
+            )
+        }
+
+        val dialog = AlertDialog.Builder(this)
+            .setView(container)
             .setPositiveButton("닫기", null)
-            .show()
+            .create()
+
+        dialog.setOnShowListener {
+            dialog.window?.setLayout(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                (resources.displayMetrics.heightPixels * 0.82f).toInt()
+            )
+        }
+
+        dialog.show()
+        dialog.window?.setLayout(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            (resources.displayMetrics.heightPixels * 0.82f).toInt()
+        )
     }
 
     // ───────── 메모 모아보기 ─────────
@@ -2908,7 +3051,6 @@ class MainActivity : FragmentActivity() {
                     )
                     zip.closeEntry()
 
-                    // 사진 파일도 ZIP에 실제로 포함
                     val photoFolder = File(filesDir, "diary_photos")
 
                     photoFolder.listFiles()?.forEach { file ->
@@ -3081,7 +3223,6 @@ class MainActivity : FragmentActivity() {
                 JSONArray()
             }
 
-            // 백업에 들어 있던 사진 파일을 내부 URI로 등록
             restoredPhotoFiles.forEach { file ->
                 val value = Uri.fromFile(file).toString()
                 if (!photoUris.contains(value)) {
@@ -3089,7 +3230,6 @@ class MainActivity : FragmentActivity() {
                 }
             }
 
-            // 이전 백업 형식의 사진 URI도 유지
             for (i in 0 until photoArray.length()) {
                 val value = photoArray.optString(i)
                 if (
@@ -3106,6 +3246,27 @@ class MainActivity : FragmentActivity() {
                     if (!current.contains(it)) current.add(it)
                 }
                 entryPhotoMap[id] = current
+            }
+
+            // 백업 JSON에 별도 ID별 사진 맵이 있으면 함께 복원
+            val savedMap = parsed.optJSONObject("entryPhotoMap")
+            if (savedMap != null) {
+                val keys = savedMap.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    val id = key.toLongOrNull() ?: continue
+                    val arrayForId = savedMap.optJSONArray(key) ?: continue
+                    val current = entryPhotoMap[id] ?: mutableListOf()
+
+                    for (i in 0 until arrayForId.length()) {
+                        val value = arrayForId.optString(i)
+                        if (value.isNotBlank() && !current.contains(value)) {
+                            current.add(value)
+                        }
+                    }
+
+                    entryPhotoMap[id] = current
+                }
             }
 
             savePhotos()
@@ -3187,14 +3348,17 @@ class MainActivity : FragmentActivity() {
 
                 savePhotos()
 
-                if (selectedId != null) {
-                    entryPhotoMap[selectedId!!] =
+                // 새 일기 작성 중이면 저장 전까지 화면 상태에 보관하고,
+                // 기존 일기 편집 중이면 사진 연결 맵도 즉시 저장
+                val currentId = selectedId
+                if (currentId != null) {
+                    entryPhotoMap[currentId] =
                         entryPhotoUris.distinct().toMutableList()
                     saveEntryPhotoMap()
                 }
 
                 buildDiary()
-                toast("사진을 앱 내부에 보관했습니다.")
+                toast("사진을 해당 일기에 첨부했습니다.")
             }
 
             BACKUP_CREATE_REQUEST -> {
