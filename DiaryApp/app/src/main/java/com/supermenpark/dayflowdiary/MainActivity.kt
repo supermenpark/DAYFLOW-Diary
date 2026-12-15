@@ -63,10 +63,7 @@ class MainActivity : FragmentActivity() {
     private val photoUris = mutableListOf<String>()
     private val selectedPhotoUris = mutableSetOf<String>()
 
-    // 현재 선택한 일기에 연결된 사진
     private val entryPhotoUris = mutableListOf<String>()
-
-    // 일기 ID별 사진 목록
     private val entryPhotoMap = LinkedHashMap<Long, MutableList<String>>()
 
     private val PHOTO_PICK_REQUEST = 410
@@ -84,6 +81,9 @@ class MainActivity : FragmentActivity() {
     private lateinit var bodyInput: EditText
     private lateinit var dateText: TextView
     private lateinit var diaryWeatherText: TextView
+
+    // 메인 화면의 전체 스크롤 뷰
+    private var mainScrollView: ScrollView? = null
 
     private var drawerTitleView: GoldShimmerTextView? = null
     private var lockTitleView: GoldShimmerTextView? = null
@@ -1192,8 +1192,7 @@ class MainActivity : FragmentActivity() {
 
         launch(intent, REINSTALL_RECOVER_REQUEST)
     }
-
-    // ───────── 1부 끝 ─────────    // ───────── 메인 화면 구성 ─────────
+    // ───────── 메인 화면 구성 ─────────
 
     private fun showScreen() {
         root = FrameLayout(this).apply {
@@ -1708,7 +1707,6 @@ class MainActivity : FragmentActivity() {
         return box
     }
 
-    // 연·월·일을 각각 위아래로 굴리는 휠 선택기
     private fun showDatePicker() {
         val current = dateText.text.toString()
         val parts = current.split("-")
@@ -1991,7 +1989,6 @@ class MainActivity : FragmentActivity() {
         return row
     }
 
-    // 현재 일기에 연결된 사진 미리보기
     private fun buildPhotoAttachRow(): View {
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -2127,7 +2124,6 @@ class MainActivity : FragmentActivity() {
 
         selectedId = finalId
 
-        // 저장 시 사진 연결을 일기 ID에 확정 저장
         entryPhotoMap[finalId] =
             entryPhotoUris.distinct().toMutableList()
 
@@ -2253,7 +2249,7 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    // ───────── 월별 12개월 기분 달력 ─────────
+    // ───────── 월별 기분 달력: 3개월씩 순차 표시 ─────────
 
     private fun moodYearCard(): View {
         val box = LinearLayout(this).apply {
@@ -2316,29 +2312,94 @@ class MainActivity : FragmentActivity() {
 
         box.addView(header)
 
-        // 중요 수정:
-        // 달력 안에 별도의 고정 높이 ScrollView를 두지 않습니다.
-        // 12개월 전체를 메인 화면의 세로 ScrollView에 직접 넣습니다.
-        // 따라서 3월 이후에도 메인 화면을 계속 위아래로 스크롤할 수 있습니다.
         val monthsContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, dp(8), 0, 0)
             isNestedScrollingEnabled = false
         }
 
-        for (month in 0..11) {
-            monthsContainer.addView(
-                buildMonthCalendar(month),
-                LinearLayout.LayoutParams(-1, -2).apply {
-                    setMargins(0, 0, 0, dp(14))
-                }
-            )
-        }
-
         box.addView(
             monthsContainer,
             LinearLayout.LayoutParams(-1, -2)
         )
+
+        // 처음에는 1~3월만 표시합니다.
+        var loadedMonthCount = 0
+
+        fun addNextMonths() {
+            if (loadedMonthCount >= 12) return
+
+            val endMonth = (loadedMonthCount + 3).coerceAtMost(12)
+
+            for (month in loadedMonthCount until endMonth) {
+                monthsContainer.addView(
+                    buildMonthCalendar(month),
+                    LinearLayout.LayoutParams(-1, -2).apply {
+                        setMargins(0, 0, 0, dp(14))
+                    }
+                )
+            }
+
+            loadedMonthCount = endMonth
+        }
+
+        addNextMonths()
+
+        // 메인 화면의 ScrollView를 사용합니다.
+        // 달력 아래쪽이 화면 가까이 오면 다음 3개월을 추가합니다.
+        val mainScroll = root.getChildAt(0) as? ScrollView
+
+        mainScroll?.setOnScrollChangeListener {
+                view: View,
+                _: Int,
+                scrollY: Int,
+                _: Int,
+                _: Int ->
+
+            if (loadedMonthCount >= 12) return@setOnScrollChangeListener
+
+            val calendarLocation = IntArray(2)
+            val scrollLocation = IntArray(2)
+
+            monthsContainer.getLocationOnScreen(calendarLocation)
+            mainScroll.getLocationOnScreen(scrollLocation)
+
+            val calendarBottom =
+                calendarLocation[1] + monthsContainer.height
+
+            val viewportBottom =
+                scrollLocation[1] + mainScroll.height
+
+            if (calendarBottom <= viewportBottom + dp(280)) {
+                addNextMonths()
+            }
+        }
+
+        // 화면이 처음 배치된 뒤에도 현재 위치가 달력 끝에
+        // 가까운 경우 다음 달력을 이어서 추가합니다.
+        monthsContainer.post {
+            if (
+                loadedMonthCount < 12 &&
+                mainScroll != null &&
+                mainScroll.height > 0
+            ) {
+                val calendarLocation = IntArray(2)
+                val scrollLocation = IntArray(2)
+
+                monthsContainer.getLocationOnScreen(calendarLocation)
+                mainScroll.getLocationOnScreen(scrollLocation)
+
+                val calendarBottom =
+                    calendarLocation[1] + monthsContainer.height
+
+                val viewportBottom =
+                    scrollLocation[1] + mainScroll.height
+
+                if (calendarBottom <= viewportBottom + dp(280)) {
+                    addNextMonths()
+                }
+            }
+        }
 
         return box
     }
@@ -2593,7 +2654,6 @@ class MainActivity : FragmentActivity() {
                     }
                 )
 
-                // 이 일기 ID에 연결된 사진만 표시
                 val linkedPhotos =
                     entryPhotoMap[entry.id] ?: emptyList()
 
@@ -2645,7 +2705,7 @@ class MainActivity : FragmentActivity() {
             .show()
     }
 
-    // ───────── 2부 끝 ─────────    // ───────── 사진 선택 및 앱 내부 보관 ─────────
+    // ───────── 사진 선택 및 앱 내부 보관 ─────────
 
     private fun openPhotoPicker() {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
@@ -2660,7 +2720,6 @@ class MainActivity : FragmentActivity() {
         launch(intent, PHOTO_PICK_REQUEST)
     }
 
-    // 사진을 앱 내부 저장소에 복사
     private fun copyPhotoToInternal(uri: Uri): String? {
         return try {
             val folder = File(filesDir, "diary_photos")
@@ -2702,7 +2761,6 @@ class MainActivity : FragmentActivity() {
             .apply()
     }
 
-    // 일기 ID별 사진 연결 정보 불러오기
     private fun loadEntryPhotoMap() {
         entryPhotoMap.clear()
 
@@ -2750,7 +2808,6 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun addPhoto(uri: Uri) {
-        // 선택한 사진을 앱 내부 저장소에 복사
         val internalUri = copyPhotoToInternal(uri)
 
         if (internalUri == null) {
@@ -2766,10 +2823,8 @@ class MainActivity : FragmentActivity() {
             entryPhotoUris.add(internalUri)
         }
 
-        // 전체 사진첩 목록 저장
         savePhotos()
 
-        // 기존 일기를 편집 중이면 해당 ID에 즉시 연결 저장
         val currentId = selectedId
         if (currentId != null) {
             entryPhotoMap[currentId] =
@@ -2846,7 +2901,6 @@ class MainActivity : FragmentActivity() {
             .show()
     }
 
-    // 사진을 두 손가락으로 확대·축소하고 한 손가락으로 이동
     private fun showPhotoDetail(uri: Uri) {
         val image = ZoomableImageView(this).apply {
             try {
@@ -3248,7 +3302,6 @@ class MainActivity : FragmentActivity() {
                 entryPhotoMap[id] = current
             }
 
-            // 백업 JSON에 별도 ID별 사진 맵이 있으면 함께 복원
             val savedMap = parsed.optJSONObject("entryPhotoMap")
             if (savedMap != null) {
                 val keys = savedMap.keys()
@@ -3348,8 +3401,6 @@ class MainActivity : FragmentActivity() {
 
                 savePhotos()
 
-                // 새 일기 작성 중이면 저장 전까지 화면 상태에 보관하고,
-                // 기존 일기 편집 중이면 사진 연결 맵도 즉시 저장
                 val currentId = selectedId
                 if (currentId != null) {
                     entryPhotoMap[currentId] =
