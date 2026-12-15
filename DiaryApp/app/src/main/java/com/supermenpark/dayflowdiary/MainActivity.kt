@@ -2251,158 +2251,150 @@ class MainActivity : FragmentActivity() {
 
     // ───────── 월별 기분 달력: 3개월씩 순차 표시 ─────────
 
-    private fun moodYearCard(): View {
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = rounded(paper, 14)
-            setPadding(dp(14), dp(16), dp(14), dp(16))
-        }
+    // ───────── 월별 기분 달력: 3개월씩 순차 표시 ─────────
 
-        val header = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-
-        header.addView(
-            TextView(this).apply {
-                text = "나의 기분 기록"
-                textSize = 15f
-                typeface = Typeface.DEFAULT_BOLD
-                setTextColor(ink)
-            },
-            LinearLayout.LayoutParams(0, dp(35), 1f)
-        )
-
-        header.addView(
-            TextView(this).apply {
-                text = "‹"
-                textSize = 25f
-                setTextColor(accent)
-                gravity = Gravity.CENTER
-                setOnClickListener {
-                    moodYear--
-                    buildDiary()
-                }
-            },
-            LinearLayout.LayoutParams(dp(35), dp(35))
-        )
-
-        header.addView(
-            TextView(this).apply {
-                text = "$moodYear 년"
-                textSize = 13f
-                setTextColor(ink)
-                gravity = Gravity.CENTER
-            }
-        )
-
-        header.addView(
-            TextView(this).apply {
-                text = "›"
-                textSize = 25f
-                setTextColor(accent)
-                gravity = Gravity.CENTER
-                setOnClickListener {
-                    moodYear++
-                    buildDiary()
-                }
-            },
-            LinearLayout.LayoutParams(dp(35), dp(35))
-        )
-
-        box.addView(header)
-
-        val monthsContainer = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(0, dp(8), 0, 0)
-            isNestedScrollingEnabled = false
-        }
-
-        box.addView(
-            monthsContainer,
-            LinearLayout.LayoutParams(-1, -2)
-        )
-
-        // 처음에는 1~3월만 표시합니다.
-        var loadedMonthCount = 0
-
-        fun addNextMonths() {
-            if (loadedMonthCount >= 12) return
-
-            val endMonth = (loadedMonthCount + 3).coerceAtMost(12)
-
-            for (month in loadedMonthCount until endMonth) {
-                monthsContainer.addView(
-                    buildMonthCalendar(month),
-                    LinearLayout.LayoutParams(-1, -2).apply {
-                        setMargins(0, 0, 0, dp(14))
-                    }
-                )
-            }
-
-            loadedMonthCount = endMonth
-        }
-
-        addNextMonths()
-
-        // 메인 화면의 ScrollView를 사용합니다.
-        // 달력 아래쪽이 화면 가까이 오면 다음 3개월을 추가합니다.
-        val mainScroll = root.getChildAt(0) as? ScrollView
-
-        mainScroll?.setOnScrollChangeListener {
-                view: View,
-                _: Int,
-                scrollY: Int,
-                _: Int,
-                _: Int ->
-
-            if (loadedMonthCount >= 12) return@setOnScrollChangeListener
-
-            val calendarLocation = IntArray(2)
-            val scrollLocation = IntArray(2)
-
-            monthsContainer.getLocationOnScreen(calendarLocation)
-            mainScroll.getLocationOnScreen(scrollLocation)
-
-            val calendarBottom =
-                calendarLocation[1] + monthsContainer.height
-
-            val viewportBottom =
-                scrollLocation[1] + mainScroll.height
-
-            if (calendarBottom <= viewportBottom + dp(280)) {
-                addNextMonths()
-            }
-        }
-
-        // 화면이 처음 배치된 뒤에도 현재 위치가 달력 끝에
-        // 가까운 경우 다음 달력을 이어서 추가합니다.
-        monthsContainer.post {
-            if (
-                loadedMonthCount < 12 &&
-                mainScroll != null &&
-                mainScroll.height > 0
-            ) {
-                val calendarLocation = IntArray(2)
-                val scrollLocation = IntArray(2)
-
-                monthsContainer.getLocationOnScreen(calendarLocation)
-                mainScroll.getLocationOnScreen(scrollLocation)
-
-                val calendarBottom =
-                    calendarLocation[1] + monthsContainer.height
-
-                val viewportBottom =
-                    scrollLocation[1] + mainScroll.height
-
-                if (calendarBottom <= viewportBottom + dp(280)) {
-                    addNextMonths()
-                }
-            }
-        }
-
-        return box
+private fun moodYearCard(): View {
+    val box = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        background = rounded(paper, 14)
+        setPadding(dp(14), dp(16), dp(14), dp(16))
     }
+
+    val header = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+    }
+
+    header.addView(
+        TextView(this).apply {
+            text = "나의 기분 기록"
+            textSize = 15f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(ink)
+        },
+        LinearLayout.LayoutParams(0, dp(35), 1f)
+    )
+
+    header.addView(
+        TextView(this).apply {
+            text = "‹"
+            textSize = 25f
+            setTextColor(accent)
+            gravity = Gravity.CENTER
+            setOnClickListener {
+                moodYear--
+                buildDiary()
+            }
+        },
+        LinearLayout.LayoutParams(dp(35), dp(35))
+    )
+
+    header.addView(
+        TextView(this).apply {
+            text = "$moodYear 년"
+            textSize = 13f
+            setTextColor(ink)
+            gravity = Gravity.CENTER
+        }
+    )
+
+    header.addView(
+        TextView(this).apply {
+            text = "›"
+            textSize = 25f
+            setTextColor(accent)
+            gravity = Gravity.CENTER
+            setOnClickListener {
+                moodYear++
+                buildDiary()
+            }
+        },
+        LinearLayout.LayoutParams(dp(35), dp(35))
+    )
+
+    box.addView(header)
+
+    val monthsContainer = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(0, dp(8), 0, 0)
+    }
+
+    box.addView(
+        monthsContainer,
+        LinearLayout.LayoutParams(-1, -2)
+    )
+
+    var loadedMonthCount = 0
+    var isAddingMonths = false
+
+    val mainScroll = root.getChildAt(0) as? ScrollView
+
+    fun addNextMonths() {
+        if (isAddingMonths || loadedMonthCount >= 12) return
+
+        isAddingMonths = true
+
+        val startMonth = loadedMonthCount
+        val endMonth = (startMonth + 3).coerceAtMost(12)
+
+        for (month in startMonth until endMonth) {
+            monthsContainer.addView(
+                buildMonthCalendar(month),
+                LinearLayout.LayoutParams(-1, -2).apply {
+                    setMargins(0, 0, 0, dp(14))
+                }
+            )
+        }
+
+        loadedMonthCount = endMonth
+        isAddingMonths = false
+    }
+
+    // 처음에는 1월부터 3월까지만 표시
+    addNextMonths()
+
+    // 아래로 스크롤하면 다음 3개월 추가
+    mainScroll?.setOnScrollChangeListener {
+            _: View,
+            _: Int,
+            _: Int,
+            _: Int,
+            _: Int ->
+
+        if (loadedMonthCount >= 12) return@setOnScrollChangeListener
+
+        val location = IntArray(2)
+        val scrollLocation = IntArray(2)
+
+        monthsContainer.getLocationOnScreen(location)
+        mainScroll.getLocationOnScreen(scrollLocation)
+
+        val calendarBottom =
+            location[1] + monthsContainer.height
+
+        val screenBottom =
+            scrollLocation[1] + mainScroll.height
+
+        if (calendarBottom <= screenBottom + dp(250)) {
+            addNextMonths()
+        }
+    }
+
+    // 처음 화면에서 달력이 짧아 스크롤이 발생하지 않는 경우도
+    // 다음 달력이 자연스럽게 이어지도록 확인
+    monthsContainer.post {
+        if (loadedMonthCount >= 12 || mainScroll == null) return@post
+
+        if (
+            mainScroll.height > 0 &&
+            monthsContainer.height < mainScroll.height
+        ) {
+            addNextMonths()
+        }
+    }
+
+    return box
+}
 
     private fun buildMonthCalendar(month: Int): View {
         val monthBox = LinearLayout(this).apply {
