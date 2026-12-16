@@ -1,4 +1,4 @@
-package com.dayflow.app
+package com.supermenpark.dayflowdiary
 
 import android.app.AlertDialog
 import android.content.Context
@@ -97,42 +97,43 @@ object Capsule {
         val n = Calendar.getInstance()
         n.add(Calendar.YEAR, 1)
         a.showScrollDateDialog(
-            "열어볼 날짜 선택",
-            n.get(Calendar.YEAR),
-            n.get(Calendar.MONTH) + 1,
-            n.get(Calendar.DAY_OF_MONTH)
-        ) { yy, mm, dd ->
-            if (yy * 10000 + mm * 100 + dd <= todayKey()) {
-                Toast.makeText(a, "내일 이후 날짜를 골라 주세요", Toast.LENGTH_SHORT).show()
-                return@showScrollDateDialog
-            }
-            val input = EditText(a)
-            input.hint = "미래의 나에게 하고 싶은 말"
-            input.minLines = 5
-            input.gravity = Gravity.TOP or Gravity.START
-            input.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
-            val box = FrameLayout(a)
-            box.setPadding(a.dp(20), a.dp(8), a.dp(20), 0)
-            box.addView(input, FrameLayout.LayoutParams(-1, -2))
-
-            AlertDialog.Builder(a)
-                .setTitle("${yy}년 ${mm}월 ${dd}일의 나에게")
-                .setView(box)
-                .setPositiveButton("봉인하기") { _, _ ->
-                    val t = input.text.toString().trim()
-                    if (t.isEmpty()) {
-                        Toast.makeText(a, "내용을 입력해 주세요", Toast.LENGTH_SHORT).show()
-                    } else {
-                        val list = loadAll(a)
-                        list.add(Item(System.currentTimeMillis(), yy, mm, dd, t, todayLabel(), false))
-                        saveAll(a, list)
-                        Toast.makeText(a, "봉인했어요 💌 ${yy}년 ${mm}월 ${dd}일에 열려요", Toast.LENGTH_LONG).show()
-                        onDone()
-                    }
+            title = "열어볼 날짜 선택",
+            initYear = n.get(Calendar.YEAR),
+            initMonth = n.get(Calendar.MONTH) + 1,
+            initDay = n.get(Calendar.DAY_OF_MONTH),
+            onPicked = { yy, mm, dd ->
+                if (yy * 10000 + mm * 100 + dd <= todayKey()) {
+                    Toast.makeText(a, "내일 이후 날짜를 골라 주세요", Toast.LENGTH_SHORT).show()
+                    return@showScrollDateDialog
                 }
-                .setNegativeButton("취소", null)
-                .show()
-        }
+                val input = EditText(a)
+                input.hint = "미래의 나에게 하고 싶은 말"
+                input.minLines = 5
+                input.gravity = Gravity.TOP or Gravity.START
+                input.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                val box = FrameLayout(a)
+                box.setPadding(a.dp(20), a.dp(8), a.dp(20), 0)
+                box.addView(input, FrameLayout.LayoutParams(-1, -2))
+
+                AlertDialog.Builder(a)
+                    .setTitle("${yy}년 ${mm}월 ${dd}일의 나에게")
+                    .setView(box)
+                    .setPositiveButton("봉인하기") { _, _ ->
+                        val t = input.text.toString().trim()
+                        if (t.isEmpty()) {
+                            Toast.makeText(a, "내용을 입력해 주세요", Toast.LENGTH_SHORT).show()
+                        } else {
+                            val list = loadAll(a)
+                            list.add(Item(System.currentTimeMillis(), yy, mm, dd, t, todayLabel(), false))
+                            saveAll(a, list)
+                            Toast.makeText(a, "봉인했어요 💌 ${yy}년 ${mm}월 ${dd}일에 열려요", Toast.LENGTH_LONG).show()
+                            onDone()
+                        }
+                    }
+                    .setNegativeButton("취소", null)
+                    .show()
+            }
+        )
     }
 
     // 도착한 캡슐을 하나씩 보여줌 (앱을 열 때 호출)
