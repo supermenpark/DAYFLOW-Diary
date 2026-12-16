@@ -1,4 +1,4 @@
-package com.dayflow.app
+package com.dayflow.daily
 
 import android.app.Activity
 import android.app.AlertDialog
@@ -28,18 +28,17 @@ import android.widget.NumberPicker
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
 import java.util.Calendar
 import java.util.GregorianCalendar
 import java.util.Locale
 
-class MainActivity : Activity() {
+class MainActivity : ComponentActivity() {
 
     companion object {
-        internal const val REQ_PICK_BANNER = 1001
-        internal const val REQ_VOICE = 1002
-        internal const val REQ_RINGTONE = 1003
         internal const val REQ_NOTIFICATION = 1004
-        internal const val REQ_RESTORE = 1005
     }
 
     internal var year = 0
@@ -69,6 +68,73 @@ class MainActivity : Activity() {
     internal var lockDialog: AlertDialog? = null
     internal var unlocked = false
     internal var appliedTheme = -1
+
+    private val restoreLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { res ->
+        keepNested = true
+        val picked: Uri? = res.data?.data
+        if (res.resultCode == Activity.RESULT_OK && picked != null) {
+            val text = DataMirror.readFromUri(this, picked)
+            if (text != null && applyRestore(text)) {
+                Toast.makeText(this, "이전 데이터를 복구했어요", Toast.LENGTH_LONG).show()
+                recreate()
+            } else {
+                showBackupDiagnosis(picked)
+            }
+        }
+        if (!DataMirror.isReady(this)) DataMirror.markReady(this)
+    }
+
+    private val bannerPickerLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { res ->
+        keepNested = true
+        val u: Uri? = res.data?.data
+        if (res.resultCode == Activity.RESULT_OK && u != null) {
+            if (BgImage.save(this, u)) {
+                recreate()
+            } else {
+                Toast.makeText(this, "사진을 불러오지 못했어요", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private val voiceLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { res ->
+        keepNested = true
+        if (res.resultCode == Activity.RESULT_OK && res.data != null) {
+            val r = res.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+            if (r != null && r.isNotEmpty()) {
+                val said = r[0]
+                Toast.makeText(this, Voice.add(this, said), Toast.LENGTH_LONG).show()
+                val alarmMsg = VoiceAlarm.schedule(this, said)
+                if (alarmMsg != null) {
+                    Toast.makeText(this, alarmMsg, Toast.LENGTH_LONG).show()
+                }
+                WidgetProvider.refresh(this)
+                show(cur)
+            }
+        }
+    }
+
+    private val ringtoneLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { res ->
+        keepNested = true
+        if (res.resultCode == Activity.RESULT_OK && res.data != null) {
+            val u: Uri? = pickedRingtoneUri(res.data!!)
+            AlarmRinger.setUri(this, u)
+            show(cur)
+        }
+    }
+
+    private val notificationPermLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) {
+        keepNested = true
+    }
 
     internal fun dp(v: Int): Int {
         return (v * resources.displayMetrics.density).toInt()
@@ -592,59 +658,12 @@ class MainActivity : Activity() {
             .show()
     }
 
-    @Suppress("DEPRECATION")
     internal fun pickedRingtoneUri(data: Intent): Uri? {
         return if (Build.VERSION.SDK_INT >= 33) {
             data.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI, Uri::class.java)
         } else {
+            @Suppress("DEPRECATION")
             data.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
-        }
-    }
-
-    @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        keepNested = true
-
-        if (requestCode == REQ_RESTORE) {
-            val picked: Uri? = data?.data
-            if (resultCode == RESULT_OK && picked != null) {
-                val text = DataMirror.readFromUri(this, picked)
-                if (text != null && applyRestore(text)) {
-                    Toast.makeText(this, "이전 데이터를 복구했어요", Toast.LENGTH_LONG).show()
-                    recreate()
-                } else {
-                    showBackupDiagnosis(picked)
-                }
-            }
-            if (!DataMirror.isReady(this)) DataMirror.markReady(this)
-            return
-        }
-        if (requestCode == REQ_PICK_BANNER && resultCode == RESULT_OK && data != null) {
-            val u: Uri? = data.data
-            if (u != null && BgImage.save(this, u)) {
-                recreate()
-            } else {
-                Toast.makeText(this, "사진을 불러오지 못했어요", Toast.LENGTH_SHORT).show()
-            }
-        }
-        if (requestCode == REQ_VOICE && resultCode == RESULT_OK && data != null) {
-            val r = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
-            if (r != null && r.isNotEmpty()) {
-                val said = r[0]
-                Toast.makeText(this, Voice.add(this, said), Toast.LENGTH_LONG).show()
-                val alarmMsg = VoiceAlarm.schedule(this, said)
-                if (alarmMsg != null) {
-                    Toast.makeText(this, alarmMsg, Toast.LENGTH_LONG).show()
-                }
-                WidgetProvider.refresh(this)
-                show(cur)
-            }
-        }
-        if (requestCode == REQ_RINGTONE && resultCode == RESULT_OK && data != null) {
-            val u: Uri? = pickedRingtoneUri(data)
-            AlarmRinger.setUri(this, u)
-            show(cur)
         }
     }
 
@@ -716,27 +735,25 @@ class MainActivity : Activity() {
             .show()
     }
 
-    @Suppress("DEPRECATION")
     internal fun startVoice() {
         val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
         i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
         i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ko-KR")
         i.putExtra(RecognizerIntent.EXTRA_PROMPT, "예: 1분 후 약속 알람 울려줘")
         try {
-            startActivityForResult(i, REQ_VOICE)
+            voiceLauncher.launch(i)
         } catch (_: Exception) {
             Toast.makeText(this, "이 폰에서 음성 인식을 쓸 수 없어요", Toast.LENGTH_SHORT).show()
         }
     }
 
-    @Suppress("DEPRECATION")
     internal fun pickRingtone() {
         val i = Intent(RingtoneManager.ACTION_RINGTONE_PICKER)
         i.putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
         i.putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "알람음 선택")
         i.putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
         i.putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, AlarmRinger.uri(this))
-        startActivityForResult(i, REQ_RINGTONE)
+        ringtoneLauncher.launch(i)
     }
 
     // ───────── 목업 디자인: 상단 헤더 ─────────
@@ -778,7 +795,7 @@ class MainActivity : Activity() {
         col.orientation = LinearLayout.VERTICAL
         col.gravity = Gravity.CENTER_HORIZONTAL
         col.setPadding(0, dp(34), 0, 0)
-        val t1 = serif("DAYFLOW", 40f, true, "#FFE9A6")
+        val t1 = serif("DAYFLOW DAILY", 38f, true, "#FFE9A6")
         t1.setShadowLayer(8f, 0f, 2f, Color.parseColor("#99000000"))
         t1.letterSpacing = 0.05f
         t1.gravity = Gravity.CENTER
@@ -924,11 +941,16 @@ class MainActivity : Activity() {
         }
     }
 
-    @Suppress("DEPRECATION")
     internal fun installInsets(outer: View) {
         outer.setOnApplyWindowInsetsListener { _, insets ->
+            val bottomInset = if (Build.VERSION.SDK_INT >= 30) {
+                insets.getInsets(android.view.WindowInsets.Type.systemBars()).bottom
+            } else {
+                @Suppress("DEPRECATION")
+                insets.systemWindowInsetBottom
+            }
             val lp = navBox.layoutParams as LinearLayout.LayoutParams
-            lp.bottomMargin = dp(10) + insets.systemWindowInsetBottom
+            lp.bottomMargin = dp(10) + bottomInset
             navBox.layoutParams = lp
             insets
         }
@@ -1093,12 +1115,11 @@ class MainActivity : Activity() {
         if (Build.VERSION.SDK_INT >= 26) {
             i.putExtra(
                 "android.provider.extra.INITIAL_URI",
-                Uri.parse("content://com.android.externalstorage.documents/document/primary%3ADocuments%2FDAYFLOW")
+                Uri.parse("content://com.android.externalstorage.documents/document/primary%3ADocuments%2FDAYFLOW_DAILY")
             )
         }
         try {
-            @Suppress("DEPRECATION")
-            startActivityForResult(i, REQ_RESTORE)
+            restoreLauncher.launch(i)
         } catch (_: Exception) {
             Toast.makeText(this, "파일 선택 화면을 열 수 없어요", Toast.LENGTH_SHORT).show()
         }
@@ -1186,19 +1207,23 @@ class MainActivity : Activity() {
         }
     }
 
-    @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
-    override fun onBackPressed() {
-        if (nestedSubAction != null) {
-            nestedSubAction = null
-            show(0)
-        } else if (nestedSection != null) {
-            nestedSection = null
-            show(0)
-        } else if (nestedDay != null) {
-            closeNestedDay()
-        } else {
-            super.onBackPressed()
-        }
+    private fun setupBackHandling() {
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (nestedSubAction != null) {
+                    nestedSubAction = null
+                    show(0)
+                } else if (nestedSection != null) {
+                    nestedSection = null
+                    show(0)
+                } else if (nestedDay != null) {
+                    closeNestedDay()
+                } else {
+                    isEnabled = false
+                    onBackPressedDispatcher.onBackPressed()
+                }
+            }
+        })
     }
 
     // 메모장·플레이어를 스크롤 안에 넣지 않고 화면 전체로 보여줌
@@ -1402,7 +1427,7 @@ class MainActivity : Activity() {
     }
 
     internal fun clearAllDdays() {
-        getSharedPreferences("dayflow_dday", Context.MODE_PRIVATE).edit().clear().apply()
+        getSharedPreferences("dayflow_daily_dday", Context.MODE_PRIVATE).edit().clear().apply()
         WidgetProvider.refresh(this)
         show(cur)
     }
@@ -1453,13 +1478,12 @@ class MainActivity : Activity() {
             android.os.Process.killProcess(android.os.Process.myPid())
         }
 
+        setupBackHandling()
         autoRestoreIfNeeded()
-
         Fortune.load(this)
 
         if (Build.VERSION.SDK_INT >= 33) {
-            @Suppress("DEPRECATION")
-            requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), REQ_NOTIFICATION)
+            notificationPermLauncher.launch("android.permission.POST_NOTIFICATIONS")
         }
 
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
@@ -1633,4 +1657,63 @@ class MainActivity : Activity() {
                 if (isToday) {
                     cell.addView(cellTag("오늘", "#F7F1D2", "#FFF3B0"))
                     if (tagText != null) {
-                        cell.addView(cellTag(tagText, "#F7F1D2", "#FFB
+                        cell.addView(cellTag(tagText, "#F7F1D2", "#FFB74D"))
+                    } else if (inMonth) {
+                        val hasEvent = Scheduler.loadEvents(this, cy, cm, cd).isNotEmpty()
+                        val hasMemo = Scheduler.getMemo(this, cy, cm, cd).isNotBlank()
+                        if (hasEvent || hasMemo) {
+                            cell.addView(dotRow(hasEvent, hasMemo))
+                        }
+                    }
+                    cell.background = InsetDrawable(
+                        goldBorder(softGradient(12, p.dark1, p.dark2, null), 12, 2f, 2800L),
+                        dp(3)
+                    )
+                } else if (tagText != null) {
+                    cell.addView(cellTag(tagText, "#3B3A1C", "#FB8C00"))
+                } else if (inMonth) {
+                    val hasEvent = Scheduler.loadEvents(this, cy, cm, cd).isNotEmpty()
+                    val hasMemo = Scheduler.getMemo(this, cy, cm, cd).isNotBlank()
+                    if (hasEvent || hasMemo) {
+                        cell.addView(dotRow(hasEvent, hasMemo))
+                    }
+                }
+
+                if (inMonth) {
+                    val wl = Weather.label(this, cy, cm, cd)
+                    if (wl.isNotEmpty()) {
+                        val wcolor = if (isToday) "#F7F1D2" else "#5A5C34"
+                        cell.addView(cellText(wl, 9f, wcolor, false))
+                    }
+                }
+
+                if (inMonth) {
+                    val hasShop = ShopLinks.count(this, cy, cm, cd) > 0
+                    val hasCapsule = (cy * 10000 + cm * 100 + cd) in capsuleKeys
+                    if (hasShop || hasCapsule) {
+                        val mark = TextView(this)
+                        mark.text = (if (hasShop) "🛒" else "") + (if (hasCapsule) "💌" else "")
+                        mark.textSize = 8f
+                        mark.gravity = Gravity.CENTER
+                        cell.addView(mark)
+                    }
+                }
+
+                cell.setOnClickListener {
+                    openNestedDay(cy, cm, cd, null, null)
+                }
+
+                cell.setOnLongClickListener {
+                    ShopLinks.onChanged = { drawMonth() }
+                    ShopLinks.show(this, cy, cm, cd)
+                    true
+                }
+
+                weekRow.addView(cell, LinearLayout.LayoutParams(0, dp(74), 1f))
+                day += 1
+            }
+            gridBox.addView(weekRow)
+        }
+        fillReport()
+    }
+}
