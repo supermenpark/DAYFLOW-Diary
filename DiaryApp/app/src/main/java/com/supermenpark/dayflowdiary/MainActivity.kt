@@ -57,11 +57,7 @@ class MainActivity : FragmentActivity() {
     private val entries = mutableListOf<DiaryEntry>()
     private val photoUris = mutableListOf<String>()
     private val selectedPhotoUris = mutableSetOf<String>()
-
-    // 현재 선택한 일기에 연결된 사진
     private val entryPhotoUris = mutableListOf<String>()
-
-    // 일기 ID별 사진 목록
     private val entryPhotoMap = LinkedHashMap<Long, MutableList<String>>()
 
     private val PHOTO_PICK_REQUEST = 410
@@ -108,12 +104,10 @@ class MainActivity : FragmentActivity() {
     private var bannerBitmap: Bitmap? = null
     private var bannerLoading = false
 
-    // 화면을 다시 만들어도 입력 중인 내용을 잃지 않도록 보관
     private var draftTitle = ""
     private var draftBody = ""
     private var draftDate: String? = null
 
-    // 목록·메모 창 (일기를 누르면 닫기 위해 보관)
     private var listDialog: AlertDialog? = null
 
     private val moodOptions = listOf("차분함", "좋음", "설렘", "피곤함", "감사")
@@ -139,7 +133,6 @@ class MainActivity : FragmentActivity() {
         if (::dateText.isInitialized) draftDate = dateText.text.toString()
     }
 
-    // 날짜에 해당하는 일기(없으면 빈 일기)를 화면 상태로 불러옴
     private fun loadEntryState(date: String) {
         val entry = entries.firstOrNull { it.date == date }
         selectedId = entry?.id
@@ -147,16 +140,18 @@ class MainActivity : FragmentActivity() {
         draftDate = date
         draftTitle = entry?.title ?: ""
         draftBody = entry?.body ?: ""
+
         entryPhotoUris.clear()
         if (entry != null) {
             entryPhotoUris.addAll(entryPhotoMap[entry.id] ?: emptyList())
         }
+
         if (::titleInput.isInitialized) titleInput.setText(draftTitle)
         if (::bodyInput.isInitialized) bodyInput.setText(draftBody)
         if (::dateText.isInitialized) dateText.text = date
     }
 
-    // ───────── 금빛 글자 애니메이션 ─────────
+    // 금빛 글자 애니메이션
 
     private class GoldShimmerTextView(context: Context) : TextView(context) {
 
@@ -203,7 +198,7 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    // ───────── 테두리 금빛 애니메이션 ─────────
+    // 금빛 테두리 애니메이션
 
     private class GoldBorderBox(
         context: Context,
@@ -257,7 +252,7 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    // ───────── 앱 시작 ─────────
+    // 앱 시작
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -283,7 +278,9 @@ class MainActivity : FragmentActivity() {
             previousHandler?.uncaughtException(thread, error)
         }
 
-        setContentView(FrameLayout(this).apply { setBackgroundColor(pageBackground) })
+        setContentView(FrameLayout(this).apply {
+            setBackgroundColor(pageBackground)
+        })
 
         try {
             loadEntries()
@@ -295,7 +292,7 @@ class MainActivity : FragmentActivity() {
         pendingAuth = true
     }
 
-    // ───────── 오류 화면 ─────────
+    // 오류 화면
 
     private fun showCrashReport(trace: String) {
         val layout = LinearLayout(this).apply {
@@ -344,7 +341,7 @@ class MainActivity : FragmentActivity() {
         })
     }
 
-    // ───────── 잠금 화면 ─────────
+    // 잠금 화면
 
     private fun ensureLockCover(): FrameLayout {
         lockCover?.let { return it }
@@ -485,7 +482,7 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    // ───────── 지문 인증 ─────────
+    // 지문 인증
 
     private fun startAuthentication() {
         if (isAuthenticated || authInProgress) return
@@ -620,7 +617,7 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    // ───────── 앱 생명주기 ─────────
+    // 앱 생명주기
 
     override fun onStart() {
         super.onStart()
@@ -702,7 +699,7 @@ class MainActivity : FragmentActivity() {
         return super.dispatchTouchEvent(event)
     }
 
-    // ───────── 권한 및 자동 복원 ─────────
+    // 권한 및 자동 복원
 
     private fun hasAllFilesAccess(): Boolean =
         Build.VERSION.SDK_INT < Build.VERSION_CODES.R ||
@@ -900,7 +897,9 @@ class MainActivity : FragmentActivity() {
         }
 
         launch(intent, REINSTALL_RECOVER_REQUEST)
-    }    // ───────── 메인 화면 구성 ─────────
+    }
+
+    // 메인 화면 구성
 
     private fun showScreen() {
         drawerOpen = false
@@ -960,6 +959,8 @@ class MainActivity : FragmentActivity() {
         sv.post { sv.smoothScrollTo(0, 0) }
     }
 
+    // 저장 버튼을 일기 작성 영역 바로 아래에 배치하고,
+    // 기분 기록 달력은 그 아래에 표시합니다.
     private fun buildDiary() {
         captureDraft()
         content.removeAllViews()
@@ -970,17 +971,18 @@ class MainActivity : FragmentActivity() {
         content.addView(dateSelector(), marginParams(16, 4, 16, 12))
         content.addView(diaryEditor(), marginParams(16, 4, 16, 12))
 
+        content.addView(bottomActions(), marginParams(16, 4, 16, 18))
+
         memoryCard()?.let {
             content.addView(it, marginParams(16, 4, 16, 12))
         }
 
         content.addView(moodYearCard(), marginParams(16, 4, 16, 18))
-        content.addView(bottomActions(), marginParams(16, 4, 16, 30))
 
         refreshLocationWeather()
     }
 
-    // ───────── 상단 메뉴 ─────────
+    // 상단 메뉴
 
     private fun buildTopBar(): View {
         val bar = LinearLayout(this).apply {
@@ -1025,7 +1027,7 @@ class MainActivity : FragmentActivity() {
         return bar
     }
 
-    // ───────── 서랍 메뉴 ─────────
+    // 서랍 메뉴
 
     private fun buildDrawer() {
         drawerPanel.removeAllViews()
@@ -1162,7 +1164,7 @@ class MainActivity : FragmentActivity() {
         buildDiary()
     }
 
-    // ───────── 상단 자연 배경 배너 ─────────
+    // 상단 자연 배경 배너
 
     private fun bannerCard(): View {
         val frame = FrameLayout(this).apply {
@@ -1286,7 +1288,7 @@ class MainActivity : FragmentActivity() {
         }.start()
     }
 
-    // ───────── TODAY'S DIARY ─────────
+    // TODAY'S DIARY
 
     private fun todayHeading(): View {
         val heading = LinearLayout(this).apply {
@@ -1317,7 +1319,7 @@ class MainActivity : FragmentActivity() {
         return heading
     }
 
-    // ───────── 날짜 선택 ─────────
+    // 날짜 선택
 
     private fun dateSelector(): View {
         val box = GoldBorderBox(this, dp(13).toFloat(), dp(2).toFloat()).apply {
@@ -1366,7 +1368,8 @@ class MainActivity : FragmentActivity() {
         return box
     }
 
-    // 연·월·일을 각각 위아래로 돌려서 선택
+    // 연·월·일 날짜 휠 선택
+
     private fun showDatePicker() {
         val parts = dateText.text.toString().split("-")
         val cal = Calendar.getInstance()
@@ -1454,7 +1457,7 @@ class MainActivity : FragmentActivity() {
             .show()
     }
 
-    // ───────── 일기 작성 영역 ─────────
+    // 일기 작성 영역
 
     private fun diaryEditor(): View {
         val outer = LinearLayout(this).apply {
@@ -1584,7 +1587,8 @@ class MainActivity : FragmentActivity() {
         return row
     }
 
-    // 사진 첨부: 큰 썸네일로 바로 확인
+    // 사진 첨부 및 미리보기
+
     private fun buildPhotoAttachRow(): View {
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1683,9 +1687,9 @@ class MainActivity : FragmentActivity() {
     private fun loadEntryForDate(date: String) {
         loadEntryState(date)
         buildDiary()
-    }
-
-    // ───────── 일기 저장 ─────────
+    }    // 일기 저장
+    // 저장이 완료되면 제목과 본문만 비우고,
+    // 사진 연결 및 저장된 기록은 그대로 보존합니다.
 
     private fun saveDiary() {
         val date = dateText.text.toString()
@@ -1703,7 +1707,8 @@ class MainActivity : FragmentActivity() {
             it.id == id || it.date == date
         }
 
-        val finalId = if (existingIndex >= 0) entries[existingIndex].id else id
+        val finalId =
+            if (existingIndex >= 0) entries[existingIndex].id else id
 
         val entry = DiaryEntry(
             id = finalId,
@@ -1721,16 +1726,27 @@ class MainActivity : FragmentActivity() {
 
         selectedId = finalId
 
-        entryPhotoMap[finalId] = entryPhotoUris.distinct().toMutableList()
-        saveEntryPhotoMap()
+        // 현재 일기에 연결된 사진은 유지
+        entryPhotoMap[finalId] =
+            entryPhotoUris.distinct().toMutableList()
 
+        saveEntryPhotoMap()
         persistEntries()
 
-        toast("일기를 저장했습니다.")
+        // 화면 재구성 전에 임시 입력 내용도 비움
+        draftTitle = ""
+        draftBody = ""
+        draftDate = date
+
+        titleInput.setText("")
+        bodyInput.setText("")
+
+        toast("일기를 저장했습니다. 새로운 내용을 작성할 수 있습니다.")
+
         buildDiary()
     }
 
-    // ───────── 하단 저장 버튼 ─────────
+    // 하단 저장 버튼
 
     private fun bottomActions(): View {
         val column = LinearLayout(this).apply {
@@ -1768,7 +1784,7 @@ class MainActivity : FragmentActivity() {
         return column
     }
 
-    // ───────── 지난 오늘의 기록 ─────────
+    // 지난 오늘의 기록
 
     private fun memoryCard(): View? {
         val now = today()
@@ -1824,7 +1840,7 @@ class MainActivity : FragmentActivity() {
         return box
     }
 
-    // ───────── 기분 달력 ─────────
+    // 기분 달력
 
     private fun moodColor(mood: String): Int {
         return when (mood) {
@@ -1836,7 +1852,8 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    // 연·월을 위아래로 돌려서 고르고, 달력 안에서 그 달로 이동
+    // 연·월 선택
+
     private fun showMoodYearPicker() {
         val cal = Calendar.getInstance()
 
@@ -1949,8 +1966,6 @@ class MainActivity : FragmentActivity() {
 
         box.addView(header)
 
-        // 달력 안쪽 스크롤: 처음에는 3개월만 보이고, 쓸어서 12월까지 내려가요.
-        // 끝에 닿으면 바깥 화면이 이어서 움직여요.
         var lastY = 0f
 
         val monthScroll = ScrollView(this).apply {
@@ -1997,10 +2012,8 @@ class MainActivity : FragmentActivity() {
         }
 
         monthScroll.addView(monthsContainer, ViewGroup.LayoutParams(-1, -2))
-
         box.addView(monthScroll, LinearLayout.LayoutParams(-1, dp(620)))
 
-        // 3개월 높이에 맞추되, 화면의 80%를 넘지 않게 해요
         monthsContainer.post {
             var h = monthsContainer.paddingTop
             for (i in 0 until minOf(3, monthsContainer.childCount)) {
@@ -2139,7 +2152,7 @@ class MainActivity : FragmentActivity() {
         return monthBox
     }
 
-    // ───────── 검색 ─────────
+    // 검색
 
     private fun showSearchDialog() {
         val input = EditText(this).apply {
@@ -2159,7 +2172,7 @@ class MainActivity : FragmentActivity() {
             .show()
     }
 
-    // ───────── 기록 목록 ─────────
+    // 기록 목록
 
     private fun showRecordList() {
         val filtered = entries
@@ -2235,7 +2248,6 @@ class MainActivity : FragmentActivity() {
                     }
                 )
 
-                // 목록에서도 이 일기의 사진을 바로 확인
                 val linkedPhotos = entryPhotoMap[entry.id] ?: emptyList<String>()
 
                 if (linkedPhotos.isNotEmpty()) {
@@ -2280,7 +2292,9 @@ class MainActivity : FragmentActivity() {
             .setView(scroll)
             .setPositiveButton("닫기", null)
             .show()
-    }    // ───────── 사진 선택 및 앱 내부 보관 ─────────
+    }
+
+    // 사진 선택 및 앱 내부 보관
 
     private fun openPhotoPicker() {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
@@ -2295,7 +2309,6 @@ class MainActivity : FragmentActivity() {
         launch(intent, PHOTO_PICK_REQUEST)
     }
 
-    // 사진을 앱 내부 저장소에 복사
     private fun copyPhotoToInternal(uri: Uri): String? {
         return try {
             val folder = File(filesDir, "diary_photos")
@@ -2318,7 +2331,6 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    // 큰 사진도 안전하게 줄여서 불러옴
     private fun decodeThumb(value: String, targetPx: Int): Bitmap? {
         return try {
             val uri = Uri.parse(value)
@@ -2355,6 +2367,7 @@ class MainActivity : FragmentActivity() {
     }
 
     // 일기 ID별 사진 연결 정보
+
     private fun loadEntryPhotoMap() {
         entryPhotoMap.clear()
 
@@ -2489,9 +2502,7 @@ class MainActivity : FragmentActivity() {
             .setView(image)
             .setPositiveButton("닫기", null)
             .show()
-    }
-
-    // ───────── 메모 모아보기 ─────────
+    }    // 메모 모아보기
 
     private fun buildMemoCollection(vertical: Boolean): View {
         val layout = LinearLayout(this).apply {
@@ -2573,7 +2584,7 @@ class MainActivity : FragmentActivity() {
             .show()
     }
 
-    // ───────── 동영상 모아보기 ─────────
+    // 동영상 모아보기
 
     private fun openVideoGallery() {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
@@ -2583,7 +2594,7 @@ class MainActivity : FragmentActivity() {
         launch(intent, 430)
     }
 
-    // ───────── 백업 및 복원 ─────────
+    // 백업 및 복원
 
     private fun showBackupRestoreDialog() {
         val options = arrayOf(
@@ -2642,7 +2653,6 @@ class MainActivity : FragmentActivity() {
                     zip.write(JSONArray(photoUris).toString().toByteArray(Charsets.UTF_8))
                     zip.closeEntry()
 
-                    // 사진 파일도 ZIP에 실제로 포함
                     val photoFolder = File(filesDir, "diary_photos")
 
                     photoFolder.listFiles()?.forEach { file ->
@@ -2787,13 +2797,11 @@ class MainActivity : FragmentActivity() {
                 JSONArray()
             }
 
-            // 백업에 들어 있던 사진 파일을 내부 URI로 등록
             restoredPhotoFiles.forEach { file ->
                 val value = Uri.fromFile(file).toString()
                 if (!photoUris.contains(value)) photoUris.add(value)
             }
 
-            // 이전 백업 형식의 사진 URI도 유지
             for (i in 0 until photoArray.length()) {
                 val value = photoArray.optString(i)
                 if (value.isNotBlank() && !photoUris.contains(value)) {
@@ -2846,7 +2854,8 @@ class MainActivity : FragmentActivity() {
         entries.sortByDescending { it.date }
     }
 
-    // 일기만 들어 있는 JSON 파일 가져오기
+    // JSON 파일 가져오기
+
     private fun importJsonFile(uri: Uri) {
         try {
             val text = contentResolver.openInputStream(uri)?.use {
@@ -2877,7 +2886,7 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    // ───────── 파일 선택 결과 ─────────
+    // 파일 선택 결과
 
     private fun launch(intent: Intent, requestCode: Int) {
         try {
@@ -2955,7 +2964,7 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    // ───────── 일기 데이터 저장 ─────────
+    // 일기 데이터 저장
 
     private fun persistEntries() {
         try {
@@ -2982,7 +2991,6 @@ class MainActivity : FragmentActivity() {
     private fun loadEntries() {
         entries.clear()
 
-        // 예전 버전("entries")에 저장된 일기도 함께 읽어요
         val json = prefs.getString("entries_json", null)
             ?: prefs.getString("entries", "[]")
             ?: "[]"
@@ -3021,7 +3029,7 @@ class MainActivity : FragmentActivity() {
         entries.sortByDescending { it.date }
     }
 
-    // ───────── 외부 저장소 백업 탐색 ─────────
+    // 외부 저장소 백업 탐색
 
     private fun publicDiaryDir(): File {
         val base = Environment.getExternalStoragePublicDirectory(
@@ -3058,9 +3066,8 @@ class MainActivity : FragmentActivity() {
         return null
     }
 
-    // ───────── 위치 및 날씨 ─────────
+    // 위치 및 날씨
 
-    // 화면을 다시 그려도 날씨 문구가 "확인 중"으로 돌아가지 않게 보관
     private var lastWeatherText: String? = null
 
     private fun hasLocationPermission(): Boolean {
@@ -3111,7 +3118,11 @@ class MainActivity : FragmentActivity() {
                 }
 
                 @Deprecated("Deprecated in Android API")
-                override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {
+                override fun onStatusChanged(
+                    provider: String?,
+                    status: Int,
+                    extras: Bundle?
+                ) {
                 }
 
                 override fun onProviderEnabled(provider: String) {
@@ -3197,7 +3208,7 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    // ───────── 공통 디자인 함수 ─────────
+    // 공통 디자인 함수
 
     private fun rounded(color: Int, radius: Int): GradientDrawable {
         return GradientDrawable().apply {
