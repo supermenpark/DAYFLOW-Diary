@@ -1120,56 +1120,209 @@ class MainActivity : FragmentActivity() {
                 }
             }
 
-            val iconView = TextView(this).apply {
-                text = item.second
-                textSize = 19f
-                setTextColor(gold)
-                gravity = Gravity.CENTER
+private fun buildDrawer() {
+    drawerPanel.removeAllViews()
+
+    val gold = Color.rgb(226, 194, 119)
+    val brightGold = Color.rgb(246, 222, 158)
+    val softGold = Color.rgb(196, 164, 91)
+    val muted = Color.rgb(190, 181, 151)
+    val deepOlive = Color.rgb(37, 45, 30)
+    val buttonOlive = Color.rgb(48, 58, 38)
+    val buttonOliveLight = Color.rgb(58, 67, 44)
+
+    drawerPanel.background = GradientDrawable(
+        GradientDrawable.Orientation.TOP_BOTTOM,
+        intArrayOf(
+            Color.rgb(42, 49, 32),
+            deepOlive,
+            Color.rgb(31, 39, 26)
+        )
+    ).apply {
+        setStroke(dp(1), Color.rgb(143, 116, 61))
+    }
+
+    val header = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER
+        setPadding(dp(18), dp(25), dp(18), dp(18))
+    }
+
+    header.addView(
+        TextView(this).apply {
+            text = "✦"
+            textSize = 21f
+            gravity = Gravity.CENTER
+            setTextColor(brightGold)
+        },
+        LinearLayout.LayoutParams(-1, dp(27))
+    )
+
+    val titleView = GoldShimmerTextView(this).apply {
+        text = "DAYFLOW\nDiary"
+        textSize = 26f
+        gravity = Gravity.CENTER
+    }
+
+    drawerTitleView = titleView
+    header.addView(titleView, LinearLayout.LayoutParams(-1, dp(76)))
+
+    header.addView(TextView(this).apply {
+        text = "A QUIET MOMENT"
+        textSize = 9f
+        letterSpacing = 0.20f
+        setTextColor(gold)
+        gravity = Gravity.CENTER
+        setPadding(0, dp(4), 0, dp(5))
+    })
+
+    header.addView(TextView(this).apply {
+        text = "나만의 하루를 기록하는 공간"
+        textSize = 11f
+        letterSpacing = 0.04f
+        setTextColor(muted)
+        gravity = Gravity.CENTER
+    })
+
+    drawerPanel.addView(header)
+
+    drawerPanel.addView(
+        View(this).apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(
+                    Color.TRANSPARENT,
+                    softGold,
+                    brightGold,
+                    softGold,
+                    Color.TRANSPARENT
+                )
+            )
+        },
+        LinearLayout.LayoutParams(-1, dp(1))
+    )
+
+    val menuItems = listOf(
+        "일기 쓰기" to "✎",
+        "세로 메모지" to "▤",
+        "포스트잇 모아보기" to "▧",
+        "사진첩" to "▣",
+        "동영상 모아보기" to "▷",
+        "데이터 백업 · 복원" to "↻",
+        "기록 보기" to "☷"
+    )
+
+    menuItems.forEachIndexed { index, item ->
+
+        val button = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), 0, dp(12), 0)
+            isClickable = true
+            isFocusable = true
+            elevation = dp(2).toFloat()
+
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(
+                    buttonOliveLight,
+                    buttonOlive,
+                    deepOlive
+                )
+            ).apply {
+                cornerRadius = dp(18).toFloat()
+                setStroke(dp(1), Color.rgb(163, 132, 69))
             }
 
-            row.addView(
-                iconView,
-                LinearLayout.LayoutParams(dp(42), dp(54))
-            )
-
-            val labelView = TextView(this).apply {
-                text = item.first
-                textSize = 14f
-                letterSpacing = 0.02f
-                setTextColor(ivory)
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(5), 0, 0, 0)
-            }
-
-            row.addView(
-                labelView,
-                LinearLayout.LayoutParams(0, dp(54), 1f)
-            )
-
-            drawerPanel.addView(
-                row,
-                LinearLayout.LayoutParams(-1, dp(54)).apply {
-                    setMargins(dp(10), dp(3), dp(10), dp(3))
+            setOnClickListener {
+                closeDrawer()
+                when (index) {
+                    0 -> showDiaryHome()
+                    1 -> showMemoCollection(true)
+                    2 -> showMemoCollection(false)
+                    3 -> showPhotoAlbum()
+                    4 -> openVideoGallery()
+                    5 -> showBackupRestoreDialog()
+                    6 -> showRecordList()
                 }
-            )
+            }
         }
 
-        drawerPanel.addView(
-            View(this),
-            LinearLayout.LayoutParams(1, 0, 1f)
+        val iconBadge = TextView(this).apply {
+            text = item.second
+            textSize = 20f
+            gravity = Gravity.CENTER
+            setTextColor(brightGold)
+
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(
+                    Color.rgb(105, 88, 49),
+                    Color.rgb(55, 60, 39)
+                )
+            ).apply {
+                shape = GradientDrawable.OVAL
+                setStroke(dp(1), Color.rgb(205, 174, 104))
+            }
+        }
+
+        button.addView(
+            iconBadge,
+            LinearLayout.LayoutParams(dp(42), dp(42))
+        )
+
+        val labelView = TextView(this).apply {
+            text = item.first
+            textSize = 14f
+            letterSpacing = 0.025f
+            typeface = Typeface.create(
+                "sans-serif-medium",
+                Typeface.NORMAL
+            )
+            setTextColor(brightGold)
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(13), 0, 0, 0)
+        }
+
+        button.addView(
+            labelView,
+            LinearLayout.LayoutParams(0, -1, 1f)
+        )
+
+        button.addView(
+            TextView(this).apply {
+                text = "›"
+                textSize = 27f
+                gravity = Gravity.CENTER
+                setTextColor(gold)
+            },
+            LinearLayout.LayoutParams(dp(22), -1)
         )
 
         drawerPanel.addView(
-            TextView(this).apply {
-                text = "DAYFLOW Diary  ·  Private Journal"
-                textSize = 9f
-                letterSpacing = 0.04f
-                gravity = Gravity.CENTER
-                setTextColor(muted)
-                setPadding(0, 0, 0, dp(22))
+            button,
+            LinearLayout.LayoutParams(-1, dp(58)).apply {
+                setMargins(dp(12), dp(5), dp(12), dp(5))
             }
         )
     }
+
+    drawerPanel.addView(
+        View(this),
+        LinearLayout.LayoutParams(1, 0, 1f)
+    )
+
+    drawerPanel.addView(
+        TextView(this).apply {
+            text = "✦  DAYFLOW Diary  ·  Private Journal  ✦"
+            textSize = 9f
+            letterSpacing = 0.035f
+            gravity = Gravity.CENTER
+            setTextColor(muted)
+            setPadding(dp(5), dp(8), dp(5), dp(20))
+        }
+    )
+}
 
     private fun openDrawer() {
         if (drawerOpen) return
