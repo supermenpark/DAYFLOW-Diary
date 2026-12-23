@@ -1028,30 +1028,42 @@ class MainActivity : FragmentActivity() {
     }
 
     // 서랍 메뉴
-
+    // 서랍 메뉴 - 심플하고 고급스러운 올리브 골드 디자인
     private fun buildDrawer() {
         drawerPanel.removeAllViews()
+
+        val gold = Color.rgb(202, 174, 116)
+        val ivory = Color.rgb(244, 238, 222)
+        val muted = Color.rgb(190, 180, 155)
+        val olive = Color.rgb(48, 55, 39)
+        val selectedOlive = Color.rgb(65, 72, 51)
+
+        drawerPanel.background = GradientDrawable().apply {
+            setColor(olive)
+            setStroke(dp(1), Color.rgb(157, 132, 83))
+        }
 
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(dp(18), dp(42), dp(18), dp(28))
+            setPadding(dp(18), dp(38), dp(18), dp(25))
         }
 
         val titleView = GoldShimmerTextView(this).apply {
-            text = "DAYFLOW\nDiary"
-            textSize = 27f
+            text = "DAYFLOW\\nDiary"
+            textSize = 25f
             gravity = Gravity.CENTER
         }
         drawerTitleView = titleView
 
-        header.addView(titleView, LinearLayout.LayoutParams(-1, dp(90)))
+        header.addView(titleView, LinearLayout.LayoutParams(-1, dp(82)))
 
         header.addView(
             TextView(this).apply {
                 text = "나만의 하루를 기록하는 공간"
-                textSize = 12f
-                setTextColor(Color.rgb(220, 205, 173))
+                textSize = 11f
+                letterSpacing = 0.08f
+                setTextColor(muted)
                 gravity = Gravity.CENTER
             }
         )
@@ -1060,7 +1072,7 @@ class MainActivity : FragmentActivity() {
 
         drawerPanel.addView(
             View(this).apply {
-                setBackgroundColor(Color.argb(100, 220, 190, 130))
+                setBackgroundColor(Color.argb(150, gold.red, gold.green, gold.blue))
             },
             LinearLayout.LayoutParams(-1, dp(1))
         )
@@ -1079,9 +1091,13 @@ class MainActivity : FragmentActivity() {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(24), 0, dp(16), 0)
+                setPadding(dp(18), 0, dp(14), 0)
                 isClickable = true
                 isFocusable = true
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(9).toFloat()
+                    setColor(Color.TRANSPARENT)
+                }
 
                 setOnClickListener {
                     closeDrawer()
@@ -1097,42 +1113,56 @@ class MainActivity : FragmentActivity() {
                 }
             }
 
-            row.addView(
-                TextView(this).apply {
-                    text = item.second
-                    textSize = 21f
-                    setTextColor(Color.rgb(222, 190, 128))
-                    gravity = Gravity.CENTER
-                },
-                LinearLayout.LayoutParams(dp(42), dp(58))
-            )
+            val iconView = TextView(this).apply {
+                text = item.second
+                textSize = 19f
+                setTextColor(gold)
+                gravity = Gravity.CENTER
+            }
 
             row.addView(
-                TextView(this).apply {
-                    text = item.first
-                    textSize = 15f
-                    setTextColor(Color.rgb(248, 239, 220))
-                    gravity = Gravity.CENTER_VERTICAL
-                },
-                LinearLayout.LayoutParams(0, dp(58), 1f)
+                iconView,
+                LinearLayout.LayoutParams(dp(42), dp(54))
             )
 
-            drawerPanel.addView(row)
+            val labelView = TextView(this).apply {
+                text = item.first
+                textSize = 14f
+                letterSpacing = 0.02f
+                setTextColor(ivory)
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(5), 0, 0, 0)
+            }
+
+            row.addView(
+                labelView,
+                LinearLayout.LayoutParams(0, dp(54), 1f)
+            )
+
+            drawerPanel.addView(
+                row,
+                LinearLayout.LayoutParams(-1, dp(54)).apply {
+                    setMargins(dp(10), dp(3), dp(10), dp(3))
+                }
+            )
         }
 
-        drawerPanel.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
+        drawerPanel.addView(
+            View(this),
+            LinearLayout.LayoutParams(1, 0, 1f)
+        )
 
         drawerPanel.addView(
             TextView(this).apply {
                 text = "DAYFLOW Diary  ·  Private Journal"
-                textSize = 10f
+                textSize = 9f
+                letterSpacing = 0.04f
                 gravity = Gravity.CENTER
-                setTextColor(Color.rgb(190, 174, 145))
-                setPadding(0, 0, 0, dp(24))
+                setTextColor(muted)
+                setPadding(0, 0, 0, dp(22))
             }
         )
     }
-
     private fun openDrawer() {
         if (drawerOpen) return
 
