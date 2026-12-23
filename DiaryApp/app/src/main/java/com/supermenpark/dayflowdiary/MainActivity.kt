@@ -2405,3 +2405,4 @@ class MainActivity : FragmentActivity() {
             .setPositiveButton("닫기", null)
             .show()
     }
+
