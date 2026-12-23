@@ -1072,7 +1072,14 @@ class MainActivity : FragmentActivity() {
 
         drawerPanel.addView(
             View(this).apply {
-                setBackgroundColor(Color.argb(150, gold.red, gold.green, gold.blue))
+                setBackgroundColor(
+                    Color.argb(
+                        150,
+                        Color.red(gold),
+                        Color.green(gold),
+                        Color.blue(gold)
+                    )
+                )
             },
             LinearLayout.LayoutParams(-1, dp(1))
         )
@@ -1163,6 +1170,7 @@ class MainActivity : FragmentActivity() {
             }
         )
     }
+
     private fun openDrawer() {
         if (drawerOpen) return
 
@@ -2197,8 +2205,7 @@ class MainActivity : FragmentActivity() {
             .setPositiveButton("검색") { _, _ ->
                 searchQuery = input.text.toString().trim()
                 showRecordList()
-            }
-            .setNegativeButton("취소", null)
+            }            .setNegativeButton("취소", null)
             .show()
     }
 
@@ -2532,7 +2539,9 @@ class MainActivity : FragmentActivity() {
             .setView(image)
             .setPositiveButton("닫기", null)
             .show()
-    }    // 메모 모아보기
+    }
+
+    // 메모 모아보기
 
     private fun buildMemoCollection(vertical: Boolean): View {
         val layout = LinearLayout(this).apply {
